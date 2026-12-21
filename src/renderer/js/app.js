@@ -164,7 +164,7 @@ function signature(list) {
   return JSON.stringify(list.map((d) => {
     const c = d.config;
     return [d.uuid, c.mode, c.name, c.software.id, c.music.id, c.layout, c.rhythm.source, c.lampsAmount, c.displaySize,
-      c.wireMap, c.screen.area, c.screen.letterbox, c.screen.displayId, c.autoOff, d.testing, d.caps, d.info.version, c.product];
+      c.wireMap, c.screen.area, c.screen.letterbox, c.screen.displayId, c.autoOff, d.testing, d.caps, d.info.version, c.product, c.stored];
   }));
 }
 
@@ -1266,6 +1266,75 @@ function chip(label, on, onClick, title) {
   return h('button', { type: 'button', class: `pick-chip${on ? ' on' : ''}`, 'aria-pressed': String(on), title, onClick }, label);
 }
 
+// ---------- Horarios guardados en la luz (experimental) ----------
+
+const storingLights = () => ui.devices.filter((d) => d.caps.storedSchedules);
+const sameDays = (a, b) => [...a].sort().join() === [...b].sort().join();
+const daysText = (days) => (days.length === 7 ? 'todos los días' : WEEK.filter(([d]) => days.includes(d)).map((w) => w[2]).join(', '));
+
+// Corre una acción sobre las luces y cuenta cómo salió. La luz no contesta: sólo sabemos que se mandó.
+async function lightAction(run, okText) {
+  if (ui.storing) return;
+  ui.storing = true;
+  render();
+  try {
+    const { done, failed } = await run();
+    if (failed.length) toast(`No se pudo mandar a ${lightsText(failed)}. Probá de nuevo.`);
+    else toast(done.length ? okText : 'No hay ninguna luz MELK conectada para este horario.');
+  } finally {
+    ui.storing = false;
+    render();
+  }
+}
+
+// En cada horario: guardarlo en las luces MELK que le tocan.
+function storeRow(s) {
+  if (!ui.settings.lightSchedules || s.enabled === false || !s.days?.length) return null;
+  const lights = storingLights().filter((d) => !s.devices?.length || s.devices.includes(d.uuid));
+  if (!lights.length) return null;
+  const same = (st) => st && st.time === s.time && sameDays(st.days, s.days);
+  const upToDate = lights.every((d) => same(d.config.stored?.[s.action]));
+  const replaces = !upToDate && lights.some((d) => d.config.stored?.[s.action] && !same(d.config.stored[s.action]));
+  return h('div', { class: 'pick-row' },
+    button(upToDate ? 'Mandar de nuevo a la luz' : 'Guardar en la luz',
+      () => lightAction(() => api.storeSchedule(s.id), 'Horario mandado a la luz.'), { iconName: 'bluetooth', disabled: ui.storing }),
+    h('span', { class: 'hint' }, upToDate
+      ? 'Ya se mandó a la luz.'
+      : replaces ? `Reemplaza al horario de ${s.action === 'on' ? 'prender' : 'apagar'} que ya tiene la luz.` : 'Todavía no se mandó a la luz.'));
+}
+
+function storedCard() {
+  const on = Boolean(ui.settings.lightSchedules);
+  const lights = storingLights();
+  const rows = lights.flatMap((d) => ['on', 'off'].map((a) => d.config.stored?.[a] && [d, d.config.stored[a]]).filter(Boolean));
+  // Sin luces MELK no hay nada que ofrecer.
+  if (!lights.length && !on) return null;
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Guardar en la luz (experimental)'),
+    toggle({
+      label: 'Guardar horarios en las luces MELK',
+      checked: on,
+      onChange: (v) => {
+        ui.settings = { ...ui.settings, lightSchedules: v };
+        api.setSettingNow('lightSchedules', v);
+        render();
+      },
+      hint: 'Para que se prendan o apaguen solas con la compu apagada. Todavía no se probó con una luz real: puede no andar.',
+    }),
+    on ? h('p', { class: 'hint' }, 'Lucero guarda un horario de prender y uno de apagar por luz. Si cambiás o borrás un horario acá arriba, el de la luz sigue igual hasta que lo mandes de nuevo o lo borres de la luz.') : null,
+    on && lights.length
+      ? h('div', { class: 'btn-row' }, button('Poner la hora en la luz', () => lightAction(() => api.syncLightClocks(), 'Hora mandada a la luz.'), { iconName: 'clock', disabled: ui.storing }))
+      : null,
+    on && !lights.length ? h('p', { class: 'hint warn-text' }, 'No hay ninguna luz MELK conectada.') : null,
+    !on && rows.length ? h('p', { class: 'hint warn-text' }, 'Estos horarios siguen guardados en la luz aunque apagues la opción:') : null,
+    rows.length ? h('div', { class: 'schedule-list' }, rows.map(([d, st]) => h('div', { class: 'schedule-row' },
+      h('div', { class: 'schedule-main' },
+        h('strong', {}, d.config.name),
+        h('span', { class: 'schedule-word' }, `${st.action === 'on' ? 'Prender' : 'Apagar'} a las ${st.time}, ${daysText(st.days)}`),
+        h('span', { class: 'toolbar-gap' }),
+        button('Borrar de la luz', () => lightAction(() => api.clearStoredSchedule(d.uuid, st.action), 'Se mandó a borrar de la luz.'), { kind: 'ghost', iconName: 'trash', disabled: ui.storing }))))) : null);
+}
+
 function scheduleRow(s) {
   const days = s.days || [];
   const devices = s.devices;
@@ -1300,7 +1369,8 @@ function scheduleRow(s) {
     h('div', { class: 'pick-row' },
       chip('Todas las luces', !devices?.length, () => patchSchedule(s.id, { devices: null })),
       lights.map((d) => chip(d.config.name, Boolean(devices?.includes(d.uuid)), () => toggleLight(d.uuid)))),
-    !days.length ? h('p', { class: 'hint warn-text' }, 'Elegí al menos un día.') : null);
+    !days.length ? h('p', { class: 'hint warn-text' }, 'Elegí al menos un día.') : null,
+    storeRow(s));
 }
 
 function renderSchedules() {
@@ -1341,7 +1411,9 @@ function renderSchedules() {
           h('div', { class: 'btn-row' }, button('Iniciar con Windows', () => api.setSettingNow('startWithWindows', true).then(() => toast('Listo: Lucero arranca con Windows.')), { kind: 'primary', iconName: 'check' }))))
         : null,
       list.length ? h('div', { class: 'schedule-list' }, list.map(scheduleRow)) : null,
-      h('div', { class: 'btn-row' }, button('Agregar horario', addSchedule, { kind: list.length ? 'secondary' : 'primary', iconName: 'plus' }))));
+      h('div', { class: 'btn-row' }, button('Agregar horario', addSchedule, { kind: list.length ? 'secondary' : 'primary', iconName: 'plus' }))),
+
+    storedCard());
 }
 
 // ---------- Reacciones ----------

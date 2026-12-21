@@ -171,8 +171,9 @@ En **Horarios** (barra de la izquierda):
 * Lo hace Lucero, así que tiene que estar abierto (alcanza con la bandeja). Conviene **Iniciar con Windows**.
   Si una luz no está conectada a esa hora, queda anotado y se aplica cuando se conecta.
 * Si la compu estuvo dormida más de 10 minutos, no dispara lo que se pasó.
-* Más adelante: guardar el horario en las luces MELK para que ande con la compu apagada
-  (ver `docs/FUNCIONES_MELK.md`).
+* **Guardar en la luz (experimental)**: sólo para luces MELK y apagado por defecto. Le manda la hora y el horario a
+  la luz para que se prenda o apague sola con la compu apagada. **Todavía no se probó con una luz real.** Un horario
+  de prender y uno de apagar por luz; se mandan y se borran a mano. Ver `docs/FUNCIONES_MELK.md`.
 
 ## Crear un efecto nuevo
 
@@ -229,7 +230,7 @@ src/main/                  proceso principal (Node/Electron)
     drivers/               un driver por tipo de dispositivo
     transport/bluetooth.js Bluetooth de Windows (luces MELK)
   reactions/rocketleague.js  Stats API de Rocket League (goles, demoliciones)
-  schedule.js              horarios y temporizador (prender/apagar solas)
+  schedule.js              horarios y temporizador (prender/apagar solas; los guardados en la luz: controller.js)
     segments.js, color.js  armado de cuadros y corrección de color
     catalog.json           116 modelos con LEDs por borde según el monitor
 src/renderer/              interfaz (HTML/CSS/JS sin frameworks)

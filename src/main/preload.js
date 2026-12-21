@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('lucero', {
   enableRocketLeague: () => ipcRenderer.invoke('reactions:rl-enable'),
   setTimer: (minutes, opts) => ipcRenderer.invoke('timer:set', minutes, opts),
   getTimer: () => ipcRenderer.invoke('timer:get'),
+  // Horarios guardados en la luz (experimental). Devuelven { done: [uuid], failed: [uuid] }.
+  syncLightClocks: () => ipcRenderer.invoke('stored:clock'),
+  storeSchedule: (id) => ipcRenderer.invoke('stored:save', id),
+  clearStoredSchedule: (uuid, action) => ipcRenderer.invoke('stored:clear', uuid, action),
   // Ajuste que se guarda en el acto (sin pasar por el botón Guardar de Ajustes).
   setSettingNow: (key, value) => ipcRenderer.invoke('settings:set-now', key, value),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),

@@ -22,6 +22,7 @@ class BaseDevice extends EventEmitter {
       lamps: false, // se puede cambiar la cantidad de LEDs
       autoOff: false,
       white: false,
+      storedSchedules: false, // guarda horarios en la propia luz (experimental)
       frames: false, // acepta colores por LED (sincronización y efectos de Lucero)
       layout: 'strip', // strip | grid | keyboard | single
     };
@@ -48,6 +49,9 @@ class BaseDevice extends EventEmitter {
   async setLampsAmount(/* n */) {}
   async setAutoOff(/* enabled, minutes */) {}
   async setWhite(/* mode, value */) {}
+  async syncClock(/* Date */) {}
+  async storeSchedule(/* { action, time, days }, anterior */) {}
+  async clearSchedule(/* { action, time } */) {}
   async startStreaming() {}
   async stopStreaming() {}
 

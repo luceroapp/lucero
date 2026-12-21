@@ -4,6 +4,7 @@ const { EventEmitter } = require('events');
 const { deepMerge } = require('./store');
 const { deviceConfig } = require('./defaults');
 const catalog = require('./devices/catalog');
+const { cleanSchedule } = require('./schedule');
 const { prepare, hexToRgb } = require('./devices/color');
 const { turnOffAllSync } = require('./devices/emergency');
 
@@ -52,6 +53,10 @@ class Controller extends EventEmitter {
     const cfg = this.ensureConfig(dev);
     dev.on('sync-button', (on) => this.onSyncButton(dev, on));
     this.broadcast();
+    // El reloj de la luz se puede atrasar o perder: se pone en hora en cada conexión.
+    if (this.settings.lightSchedules && dev.caps.storedSchedules) {
+      await dev.syncClock().catch((err) => this.log.warn(`[horarios] ${dev.uuid}: ${err.message}`));
+    }
     if (this.paused) return;
     await this.applyBasics(dev, cfg);
     await this.applyMode(dev, cfg);
@@ -172,6 +177,58 @@ class Controller extends EventEmitter {
       this.store.persist([...key, 'lastMode'], cfg.mode);
       this.store.persist([...key, 'mode'], 'off');
     }
+  }
+
+  // --- Horarios guardados en la luz (experimental) ---
+  // En la configuración de cada luz queda anotado lo que se le mandó, porque no se puede leer:
+  //   stored: { on: { action, time, days } | null, off: ... | null }
+  // Uno por acción: el comando no lleva número de horario, así que no hay forma segura de sumar otro.
+
+  // Luces conectadas que pueden guardar horarios. uuids null = todas.
+  storingLights(uuids = null) {
+    return this.manager.list().filter((d) => d.caps.storedSchedules && this.config(d) && (!uuids?.length || uuids.includes(d.uuid)));
+  }
+
+  // Hace "fn" en cada luz; una que falla no frena a las demás.
+  async eachLight(lights, fn) {
+    const result = { done: [], failed: [] };
+    for (const dev of lights) {
+      try {
+        await fn(dev);
+        result.done.push(dev.uuid);
+      } catch (err) {
+        this.log.warn(`[horarios] ${dev.uuid}: ${err.message}`);
+        result.failed.push(dev.uuid);
+      }
+    }
+    this.broadcast();
+    return result;
+  }
+
+  async syncClocks() {
+    if (!this.settings.lightSchedules) return { done: [], failed: [] };
+    return this.eachLight(this.storingLights(), (dev) => dev.syncClock());
+  }
+
+  async storeSchedule(id) {
+    const s = cleanSchedule((this.settings.schedules || []).find((x) => x.id === id));
+    if (!this.settings.lightSchedules || !s || !s.enabled || !s.days.length) return { done: [], failed: [] };
+    const { action, time, days } = s;
+    return this.eachLight(this.storingLights(s.devices), async (dev) => {
+      await dev.storeSchedule({ action, time, days }, this.config(dev).stored?.[action] || null);
+      this.store.persist(['devices', dev.uuid, 'stored', action], { action, time, days });
+      this.log.info(`[horarios] mandado a ${dev.uuid}: ${action} ${time} días ${days.join(',')}`);
+    });
+  }
+
+  // Anda también con la opción apagada: si no, no habría cómo sacar lo que quedó en la luz.
+  async clearStored(uuid, action) {
+    const stored = this.store.get('devices')[uuid]?.stored?.[action];
+    if (!stored) return { done: [], failed: [] };
+    return this.eachLight(this.storingLights([uuid]), async (dev) => {
+      await dev.clearSchedule(stored);
+      this.store.persist(['devices', uuid, 'stored', action], null);
+    });
   }
 
   // Todas las luces: las conectadas y las que Lucero ya conoce (menos las virtuales apagadas).

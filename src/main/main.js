@@ -227,6 +227,9 @@ function setupIpc() {
   ipcMain.handle('device:overlay', (_e, uuid, on) => controller.setOverlay(uuid, on));
   ipcMain.handle('timer:set', (_e, minutes, opts) => scheduler.setTimer(minutes, opts || {}));
   ipcMain.handle('timer:get', () => scheduler.timerState());
+  ipcMain.handle('stored:clock', () => controller.syncClocks());
+  ipcMain.handle('stored:save', (_e, id) => controller.storeSchedule(id));
+  ipcMain.handle('stored:clear', (_e, uuid, action) => controller.clearStored(uuid, action));
   ipcMain.handle('effects:list', () =>
     fs.readdirSync(EFFECTS_DIR).filter((f) => f.endsWith('.js') && !f.startsWith('_')).sort(),
   );

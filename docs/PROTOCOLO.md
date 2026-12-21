@@ -217,6 +217,45 @@ Probado con dos **MELK-OT21** (paneles hexagonales y barras). El protocolo es el
 | Color | `7e 00 05 03 RR GG BB 00 ef` |
 | Brillo (`NN` = 0–100; más de 100 se ve igual que 100) | `7e 04 01 NN 01 ff ff 00 ef` |
 | Efecto del firmware (sin usar todavía) | `7e 05 03 EE 06 ff ff 00 ef` |
+| Poner la hora (**experimental, sin confirmar**) | `7e 07 83 HH MM SS WD ff ef` |
+| Guardar un horario (**experimental, sin confirmar**) | `7e 08 82 HH MM 00 T DD ef` |
+| Desactivar un horario (**experimental, sin confirmar**) | `7e 08 82 HH MM 00 T 00 ef` |
 
 Al prenderse, la luz vuelve al último color que tenía. Lucero manda como máximo ~16 colores por segundo y sólo
 cuando el color cambia.
+
+### Horarios guardados en la luz (experimental)
+
+Nada de esto se probó con una luz real. Lucero sólo lo manda con la opción de **Horarios** prendida.
+
+* `HH MM SS`: hora local, en 24 h. `T`: `0` prender, `1` apagar.
+* `WD` (día al poner la hora): `0` domingo … `6` sábado, igual que `Date.getDay()` y que `schedule.js`.
+* `DD` (días del horario): bit 0 lunes … bit 5 sábado, bit 6 domingo; bit 7 = activo. **No es la misma numeración que
+  `WD`**: la conversión está en `dayMask()` y tiene una prueba por día.
+
+**Qué dice cada fuente**
+
+| Fuente | Hora (`0x83`) | Horario (`0x82`) |
+|---|---|---|
+| [NeonLight_CLI](https://github.com/Mr-Dey/NeonLight_CLI) (MELK-OA10, app Magic Lantern descompilada) | `HH MM SS WD ff`, 0 = domingo | `HH MM SS T DD`, bit 0 = lunes, bit 6 = domingo, bit 7 = activo |
+| [bledom 0.0.9](https://pypi.org/project/bledom/) (ELK-BLEDOM; `device.py`) | `HH MM SS WD 00`, 1 = lunes … 7 = domingo | `HH MM 00 T DD`, bit 1 = lunes … bit 7 = domingo, y el bit 7 **también** es activo |
+| [Lotus Lantern](https://github.com/bejiihiu/lotus-lantern/blob/main/docs/PROTOCOL.md) (clones ELK, otra app) | `ts0 ts1 ts2 weeks ff` | `ts0 ts1 ts2 modo weeks`; la hora es un número de 24 bits que empieza por el byte más bajo, y el modo lleva el bit alto prendido |
+
+**Variante elegida: la de NeonLight_CLI.** Es la única fuente de la familia MELK y sale del código de una app oficial.
+`bledom` coincide en la hora y en `T`. Sus días corren un bit, pero así el domingo y "activo" son el mismo bit: no se
+podrían distinguir, y parece un error. Al poner la hora sólo difiere el domingo (0 o 7). Lotus Lantern no habla de MELK
+ni explica cómo arma ese número. Tampoco NeonLight_CLI dice haber probado los horarios con una luz.
+
+De NeonLight_CLI se leyó el README, no el código (`lightctl.py` no se pudo abrir al hacer esto).
+
+**Qué no se sabe**
+
+* **Cuántos horarios guarda la luz.** El comando no lleva número de horario. NeonLight_CLI maneja uno de prender y uno
+  de apagar; Lucero también, y antes de reemplazar uno desactiva el anterior, por si la luz los acumula. Si la luz
+  guardara uno solo en total, el segundo pisaría al primero.
+* **Si se puede leer lo guardado.** NeonLight_CLI consulta con `ff ff ff` en el lugar de la hora y lee `FFF3`. Lucero no
+  lo usa: muestra lo que mandó, no lo que la luz tiene. Por eso una hora inválida da error y no se recorta a `ff`.
+* **Si la hora sobrevive a un corte de luz**, cuánto se atrasa y si el saludo `7e 07 83` (sin hora) la toca. Por eso,
+  con la opción prendida, Lucero la pone en cada conexión y antes de cada horario.
+* **Borrar**: no hay un comando propio. Se manda el mismo horario con `DD` = `00` (sin días ni activo), que quiere decir
+  "nada" tanto en NeonLight_CLI como en `bledom`.

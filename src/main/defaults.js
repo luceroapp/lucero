@@ -17,6 +17,9 @@ const SETTINGS = {
   // Reacciones: destellos encima de lo que muestren las luces (ver src/renderer/js/reactions.js).
   // Horarios: ver src/main/schedule.js.
   schedules: [],
+  // Experimental: permite guardar horarios en las luces MELK (ver docs/FUNCIONES_MELK.md).
+  // Apagado, no se les manda ni la hora ni ningún horario.
+  lightSchedules: false,
   reactions: {
     intensity: 100,
     rocketLeague: { enabled: false, goalFor: true, goalAgainst: true, demolished: true, demolish: false },

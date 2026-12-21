@@ -7,6 +7,8 @@ const melk = require('../protocol/melk');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CONNECT_MS = 15000;
 const HANDSHAKE_GAP = 500;
+// Espera entre los comandos de hora y horario (la misma que en el saludo, por prudencia).
+const CLOCK_GAP = 500;
 // Bluetooth no aguanta 30 cuadros por segundo: como máximo ~16 colores por segundo.
 const FRAME_GAP = 60;
 
@@ -44,6 +46,7 @@ class MelkLight extends BaseDevice {
       noCompression: true,
       // Se arma con piezas: al conectarla se elige qué producto es (paneles, barras...).
       placeable: true,
+      storedSchedules: true,
     });
     this.char = null;
     this.powered = null; // null = no sabemos (la luz guarda su último estado)
@@ -117,6 +120,35 @@ class MelkLight extends BaseDevice {
   // value: 0..255 (como el resto de los dispositivos).
   async setBrightness(value) {
     await this.write(melk.brightness(Math.max(1, Math.round((value * melk.BRIGHTNESS_MAX) / 255))));
+  }
+
+  // --- Horarios guardados en la luz (experimental, sólo si la opción está prendida) ---
+
+  // La luz no contesta: que no falle quiere decir que se mandó, no que la luz lo haya entendido.
+  async send(packet) {
+    await this.write(packet);
+    if (this.lost || !this.char) throw new Error('Se cortó la conexión con la luz');
+  }
+
+  async syncClock(date = new Date()) {
+    await this.send(melk.setClock(date));
+  }
+
+  // previous: el horario que Lucero había guardado con esa misma acción. Se desactiva antes, por si
+  // la luz guarda varios en vez de pisar el anterior.
+  async storeSchedule(schedule, previous = null) {
+    const packet = melk.setTimer(schedule); // si está mal, falla antes de mandar nada
+    await this.syncClock();
+    await sleep(CLOCK_GAP);
+    if (previous) {
+      await this.send(melk.clearTimer(previous));
+      await sleep(CLOCK_GAP);
+    }
+    await this.send(packet);
+  }
+
+  async clearSchedule(stored) {
+    await this.send(melk.clearTimer(stored));
   }
 
   async startStreaming() {

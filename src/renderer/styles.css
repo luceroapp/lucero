@@ -350,6 +350,7 @@ canvas.meter { width: 100%; height: 64px; border-radius: 10px; background: var(-
 .time-pick select { font-size: 15px; font-weight: 600; padding: 5px 8px; width: auto; }
 .time-pick .colon { font-weight: 700; color: var(--muted); }
 .schedules-view .banner + .btn-row, .schedules-view .hint + .btn-row { margin-top: 4px; }
+.schedules-view .btn-row + .schedule-list, .schedules-view .warn-text + .schedule-list { margin-top: 10px; }
 .pick-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pick-gap { width: 10px; }
 .pick-chip {
