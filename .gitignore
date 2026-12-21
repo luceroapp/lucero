@@ -12,3 +12,8 @@ web/
 
 # Documentos privados (negocio, proveedores, pedidos)
 fichas_*.md
+
+# Grabaciones Bluetooth del celular y sus marcas (ver docs/PRUEBA_CELULAR.md): son privadas
+btsnoop*
+informe.zip
+marcas*.txt

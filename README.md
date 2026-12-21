@@ -40,6 +40,7 @@ Otros comandos:
 | `npm run virtual` | Agrega un dispositivo virtual para probar sin la tira |
 | `npm test` | Corre las pruebas (incluye la comparación byte a byte con el protocolo original) |
 | `npm run probe` | Diagnóstico de sólo lectura: lista los controladores y lee su información sin cambiar las luces |
+| `node tools/escenas-celular.js` | Lee lo que Lotus Lamp X les manda a las luces MELK en una grabación Bluetooth de Android (ver `docs/PRUEBA_CELULAR.md`) |
 | `npm run dist` | Arma el instalador para otras PCs (ver abajo) |
 
 ## Pasárselo a otros (instalador)
