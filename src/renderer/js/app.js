@@ -1133,8 +1133,11 @@ function updateSetupButtons() {
   } else if (label) {
     label.textContent = dev
       ? `${dev.config.name}: pieza ${sel.index + 1} de ${dev.config.setup?.pieces?.length || 0}. R gira la pieza; "Girar todo" (T) gira la luz entera.`
-      : 'Tocá una pieza para elegirla. Arrastrala para moverla; con Shift movés la luz entera.';
+      : 'Tocá una pieza para elegirla y arrastrala para moverla.';
   }
+  // En "Girar todo", Shift hace otra cosa (de a 15°): ahí el aviso confundiría.
+  const tip = root.querySelector('.setup-tip');
+  if (tip) tip.hidden = setupView.spinMode;
   const bar = root.querySelector('.setup-save');
   if (bar) bar.hidden = !ui.devices.some((d) => d.dirty);
 }
@@ -1562,6 +1565,7 @@ function renderSetup() {
         needsSelection(button('Acomodar', () => { const d = selectedDev(); if (d) arrangeLight(d); }, { iconName: 'sparkles', title: 'Vuelve a armar juntas las piezas de esta luz' })),
         h('span', { class: 'toolbar-gap' }),
         button('Ver todo', () => setupView.fit(), { kind: 'ghost', iconName: 'monitor', title: 'Encuadrar (doble clic)' })),
+      h('p', { class: 'setup-tip' }, h('kbd', {}, 'Shift'), ' Mantenelo apretado y arrastrá: mueve todas las piezas de esa luz juntas.'),
       setupView.canvas,
       h('p', { class: 'setup-hint', id: 'setup-selection' }, '')),
 
