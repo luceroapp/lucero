@@ -1,0 +1,57 @@
+{
+  "name": "lucero",
+  "productName": "Lucero",
+  "version": "0.1.0",
+  "description": "Lucero: luces sincronizadas para tiras LED traseras de monitor",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "virtual": "electron . --virtual",
+    "test": "node --test \"test/**/*.test.js\" \"test/**/*.test.mjs\"",
+    "probe": "node tools/probe.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.lucero.app",
+    "productName": "Lucero",
+    "copyright": "Lucero",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lucero",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Lucero-Setup.${ext}"
+    }
+  },
+  "dependencies": {
+    "@stoprocent/noble": "2.8.0",
+    "node-hid": "3.4.0"
+  },
+  "optionalDependencies": {
+    "serialport": "13.0.0"
+  },
+  "devDependencies": {
+    "electron": "44.7.2",
+    "electron-builder": "26.17.0"
+  }
+}

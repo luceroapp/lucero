@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+*.log
+
+# Cosas de cada PC: no van al repositorio
+*.lnk
+.claude/
+
+# La página de descarga es otro repositorio (luceroapp/luceroapp.github.io)
+web/
+
+# Documentos privados (negocio, proveedores, pedidos)
+fichas_*.md
