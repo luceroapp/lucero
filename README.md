@@ -152,14 +152,30 @@ intensidad y qué luces reaccionan. Las luces apagadas no reaccionan.
   una copia del original al lado (`DefaultStatsAPI.ini.antes-de-lucero`). El juego lee ese archivo al arrancar: si
   estaba abierto, hay que reiniciarlo. Lucero se conecta por TCP al puerto 49123.
   Para saber de qué equipo sos, mira a qué jugador sigue la cámara. Si todavía no lo sabe, festeja todos los goles.
-* **Pantalla (cualquier juego)**: *te pegaron*, cuando los bordes de la pantalla se ponen rojos de golpe, y *destello o
-  explosión*, cuando la pantalla entera se aclara de golpe. Mira la pantalla principal y compara con lo que venía
-  mostrando, así una escena roja o clara de por sí no dispara nada. La *sensibilidad* ajusta cuánto tiene que cambiar.
+* **League of Legends y Counter-Strike**: *te pegaron*, *te eliminaron* (Counter-Strike) y *destello o explosión*, mirando
+  la imagen del juego. Cada juego lo muestra distinto, así que cada uno tiene su perfil en `src/renderer/js/hits.js`:
+  LoL tiñe de rojo los bordes con los golpes fuertes; Counter-Strike dibuja un arco rojo alrededor de la mira, y
+  de ahí sale el lado: se encienden más las luces de ese lado. La *sensibilidad* ajusta cuánto tiene que cambiar.
+  EA Sports FC no muestra nada que se pueda detectar, y Rocket League usa la Stats API.
+
+Para medir el detector con un video: `node tools/medir-golpes.mjs video.mp4 --juego cs` (necesita ffmpeg).
 
 La vibración del joystick no se lee: para eso habría que meter un joystick virtual entre el juego y el real, y en
 los juegos online con antitrampas eso es arriesgado.
 
 Cómo se ve cada reacción (golpes, duración, onda) está en `src/renderer/js/reactions.js`.
+
+## Privacidad: qué lee Lucero de la pantalla
+
+* **Nada se guarda ni se envía.** Cada imagen se usa para calcular colores y la reemplaza la siguiente.
+* **La definición es la mínima que alcanza**: 64 píxeles de ancho para el modo *Pantalla* y 48 para los golpes. A ese
+  tamaño no se puede leer un texto normal. Chromium entrega la imagen a 192 píxeles y Lucero la achica antes de leerla
+  (más chica se perdía el color; ver `CAPTURE_WIDTH` en `src/renderer/js/screen.js`).
+* **Los golpes se buscan sólo en la ventana del juego**, y sólo mientras está abierto. Para saber si está abierto se
+  comparan los títulos de las ventanas, que tampoco se guardan. El modo *Pantalla* sí lee la pantalla entera.
+* **Siempre hay un aviso** abajo a la izquierda cuando se está leyendo, con el botón *Pausar*. También está en el menú
+  de la bandeja, y queda pausado aunque se reinicie Lucero.
+* `test/privacy.test.mjs` falla si alguien agrega código que guarde o envíe imágenes, o sube la definición.
 
 ## Horarios
 
@@ -239,7 +255,8 @@ src/renderer/              interfaz (HTML/CSS/JS sin frameworks)
   js/layout.js             posición de cada LED
   js/products.js           catálogo de formas (paneles, barras) y encastre
   js/setup.js              vista Mi setup (la pared)
-  js/reactions.js          reacciones: destellos encima de las luces, detector de pantalla
+  js/reactions.js          reacciones: destellos encima de las luces
+  js/hits.js               detector de golpes, con un perfil por juego
   effects/                 efectos (un archivo = un efecto)
 docs/PROTOCOLO.md          el protocolo USB completo, documentado
 test/                      pruebas (npm test)

@@ -43,29 +43,21 @@ test('la onda llega primero a lo que está cerca del monitor', () => {
   assert.strictEqual(c[3], 0, 'el panel lejano todavía no');
 });
 
-test('pantalla: bordes rojos de golpe = te pegaron; escena roja quieta, no', () => {
-  const frame = (edge, center = [20, 20, 20]) => {
-    const w = 40;
-    const h = 24;
-    const data = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const isEdge = x < 4 || x >= w - 4 || y < 3 || y >= h - 3;
-        data.set([...(isEdge ? edge : center), 255], (y * w + x) * 4);
-      }
-    }
-    return { width: w, height: h, data };
-  };
+test('un golpe de la izquierda ilumina más las luces de la izquierda', () => {
+  const mixer = new ReactionMixer();
+  const layout = { leds: [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }, { x: 0.5, y: 0.5, wall: [-900, 0] }] };
+  mixer.trigger('hit', { color: '#ff0000', side: 'left' }, 0);
+  const c = new Float32Array(9);
+  mixer.apply(c, layout, { now: REACTIONS.hit.attack, monitor: { width: 530, height: 300 } });
+  assert.ok(c[0] > 200 && c[6] > 200, `izquierda: ${c[0]}, panel: ${c[6]}`);
+  assert.ok(c[3] < 40, `derecha: ${c[3]}`);
+});
+
+test('pantalla blanca de golpe = destello; una escena clara quieta, no', () => {
+  const frame = (v) => ({ width: 48, height: 27, data: new Uint8ClampedArray(48 * 27 * 4).fill(v) });
   const det = new FlashDetector();
   let t = 0;
-  for (let i = 0; i < 30; i++) assert.deepStrictEqual(det.update(frame([20, 20, 20]), (t += 0.033), 50), []);
-  assert.deepStrictEqual(det.update(frame([230, 20, 20]), (t += 0.033), 50), ['hit']);
-  // Si el rojo se queda, al rato ya no es novedad (y no repite antes de medio segundo).
-  let again = 0;
-  for (let i = 0; i < 120; i++) again += det.update(frame([230, 20, 20]), (t += 0.033), 50).length;
-  assert.ok(again <= 1, `repeticiones: ${again}`);
-  // Pantalla blanca de golpe = destello.
-  const det2 = new FlashDetector();
-  for (let i = 0; i < 30; i++) det2.update(frame([30, 30, 30], [30, 30, 30]), (t += 0.033), 50);
-  assert.ok(det2.update(frame([250, 250, 250], [250, 250, 250]), (t += 0.033), 50).includes('blast'));
+  for (let i = 0; i < 30; i++) assert.ok(!det.update(frame(30), (t += 0.033)));
+  assert.ok(det.update(frame(250), (t += 0.033)));
+  for (let i = 0; i < 120; i++) assert.ok(!det.update(frame(250), (t += 0.033)));
 });

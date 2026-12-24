@@ -17,11 +17,13 @@ const SETTINGS = {
   // Reacciones: destellos encima de lo que muestren las luces (ver src/renderer/js/reactions.js).
   // Horarios: ver src/main/schedule.js.
   schedules: [],
+  // Pausa de la lectura de pantalla: ni sincronización ni detección de golpes.
+  captureOff: false,
   reactions: {
     intensity: 100,
     rocketLeague: { enabled: false, goalFor: true, goalAgainst: true, demolished: true, demolish: false },
-    screen: { hit: false, blast: false, sensitivity: 50 },
-    colors: { demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', blast: '#ffffff' },
+    screen: { hit: false, down: false, blast: false, sensitivity: 50 },
+    colors: { demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', down: '#a00000', blast: '#ffffff' },
     devices: {}, // uuid -> false: esa luz no reacciona
   },
 };

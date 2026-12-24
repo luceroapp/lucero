@@ -1,7 +1,7 @@
 // Puente seguro entre la interfaz (renderer) y el proceso principal.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = new Set(['devices', 'settings', 'power', 'displays', 'conflict', 'reaction', 'reactions-status', 'timer', 'schedule-fired']);
+const EVENTS = new Set(['devices', 'settings', 'power', 'displays', 'conflict', 'reaction', 'reactions-status', 'game', 'timer', 'schedule-fired']);
 
 contextBridge.exposeInMainWorld('lucero', {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('lucero', {
   identify: (uuid) => ipcRenderer.invoke('device:identify', uuid),
   // Reacciones: la luz acepta cuadros un momento aunque esté en color fijo o un efecto.
   setOverlay: (uuid, on) => ipcRenderer.invoke('device:overlay', uuid, on),
+  // Juego conocido que está abierto, o null.
+  getGame: () => ipcRenderer.invoke('game:get'),
   rocketLeagueInfo: () => ipcRenderer.invoke('reactions:rl-info'),
   enableRocketLeague: () => ipcRenderer.invoke('reactions:rl-enable'),
   setTimer: (minutes, opts) => ipcRenderer.invoke('timer:set', minutes, opts),
@@ -30,7 +32,7 @@ contextBridge.exposeInMainWorld('lucero', {
   openDataFolder: () => ipcRenderer.invoke('folder:data'),
   openEffectsFolder: () => ipcRenderer.invoke('folder:effects'),
 
-  // Antes de cada captura: qué pantalla y si se quiere el audio del sistema.
+  // Antes de cada captura: qué pantalla (o la ventana del juego) y si se quiere el audio del sistema.
   prepareCapture: (opts) => ipcRenderer.invoke('capture:prepare', opts),
 
   // Alta frecuencia: sin respuesta.

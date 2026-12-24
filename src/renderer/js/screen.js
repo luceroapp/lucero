@@ -1,12 +1,21 @@
 // Captura de pantalla (vía Chromium, sin módulos nativos) y cálculo de colores para la sincronización.
 import { saturate } from './color.js';
+import { FRAME_WIDTH } from './hits.js';
 
-const SAMPLE_WIDTH = 192; // resolución a la que se analiza la pantalla
+// Ancho al que se leen los píxeles: el mínimo con el que cada cosa funciona, para que no se
+// pueda leer lo que hay en pantalla (los golpes usan FRAME_WIDTH).
+export const SCREEN_WIDTH = 64; // colores de la tira
+// Ancho al que Chromium entrega la imagen; la original no llega acá. No puede ser el de lectura:
+// el video lleva el color a la mitad de definición, y muy chico se pierde lo rojo y aparece una
+// franja verde al costado.
+export const CAPTURE_WIDTH = 192;
 
 class DisplayCapture {
-  constructor(api, displayId) {
+  // request: { displayId } o { game: true } (sólo la ventana del juego).
+  constructor(api, request, width) {
     this.api = api;
-    this.displayId = displayId;
+    this.request = request;
+    this.width = width;
     this.stream = null;
     this.video = null;
     this.canvas = document.createElement('canvas');
@@ -17,9 +26,9 @@ class DisplayCapture {
   }
 
   async start() {
-    await this.api.prepareCapture({ displayId: this.displayId, audio: false });
+    await this.api.prepareCapture({ ...this.request, audio: false });
     this.stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { max: SAMPLE_WIDTH * 2 }, height: { max: SAMPLE_WIDTH * 2 }, frameRate: { max: 60 } },
+      video: { width: { max: CAPTURE_WIDTH }, height: { max: CAPTURE_WIDTH }, frameRate: { max: 60 } },
       audio: false,
     });
     this.video = document.createElement('video');
@@ -39,11 +48,12 @@ class DisplayCapture {
   grab() {
     const v = this.video;
     if (!v || v.readyState < 2 || !v.videoWidth) return null;
-    const w = Math.min(SAMPLE_WIDTH, v.videoWidth);
+    const w = Math.min(this.width, v.videoWidth);
     const h = Math.max(1, Math.round((w * v.videoHeight) / v.videoWidth));
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this.ctx.imageSmoothingQuality = 'high'; // cambiar el tamaño lo borra
     }
     this.ctx.drawImage(v, 0, 0, w, h);
     const img = this.ctx.getImageData(0, 0, w, h);
@@ -100,6 +110,7 @@ export class CaptureManager {
   }
 
   // Abre/cierra capturas para que haya exactamente una por pantalla usada.
+  // Un id "game:..." es la ventana de un juego.
   sync(displayIds) {
     const wanted = new Set(displayIds.map(String));
     this.queue = this.queue.then(async () => {
@@ -111,7 +122,9 @@ export class CaptureManager {
       }
       for (const id of wanted) {
         if (this.captures.has(id)) continue;
-        const cap = new DisplayCapture(this.api, id === 'null' ? null : id);
+        const cap = id.startsWith('game:')
+          ? new DisplayCapture(this.api, { game: true }, FRAME_WIDTH)
+          : new DisplayCapture(this.api, { displayId: id === 'null' ? null : id }, SCREEN_WIDTH);
         try {
           await cap.start();
           this.captures.set(id, cap);

@@ -39,6 +39,7 @@ const ui = {
   displays: [],
   effects: [],
   paused: false,
+  game: null, // juego conocido que está abierto
   version: '',
   packaged: false,
   syncLightRunning: false,
@@ -252,9 +253,28 @@ function renderSidebar(current) {
         : h('p', { class: 'side-empty' }, 'Ninguno conectado')),
     h('div', { class: 'side-footer' },
       ui.paused ? h('div', { class: 'paused-pill' }, icon('pause', 14), 'En pausa') : null,
+      renderReading(),
       h('div', { class: 'settings-btn-wrap' },
         button('Ajustes', () => { ui.settingsOpen = true; render(); }, { kind: 'ghost', iconName: 'gear' }),
         h('span', { class: 'dirty-dot', title: 'Ajustes sin guardar', 'data-settings-dirty': '', hidden: !ui.settingsDirty }))));
+}
+
+// Aviso de que Lucero está leyendo la pantalla, con el botón para pausarlo. Se ve en todas las vistas.
+function renderReading() {
+  const off = Boolean(ui.settings.captureOff);
+  const syncing = ui.devices.some((d) => modeOf(d) === 'screen');
+  const what = syncing ? 'la pantalla' : engine.gameCapture() ? ui.game.label : null;
+  if (!off && (!what || ui.paused)) return null;
+  return h('div', { class: `reading${off ? ' off' : ''}` },
+    h('span', { class: 'reading-text' }, icon(off ? 'pause' : 'monitor', 14), off ? 'Lectura de pantalla en pausa' : `Leyendo ${what}`),
+    button(off ? 'Reanudar' : 'Pausar', () => setCaptureOff(!off), { kind: 'ghost' }));
+}
+
+function setCaptureOff(off) {
+  ui.settings = { ...ui.settings, captureOff: off };
+  engine.setCaptureOff(off);
+  api.setSettingNow('captureOff', off);
+  render();
 }
 
 function renderEmpty() {
@@ -1348,7 +1368,7 @@ function renderSchedules() {
 
 function reactionsSummary() {
   const rc = ui.settings?.reactions;
-  const on = [rc?.rocketLeague?.enabled ? 'Rocket League' : null, rc?.screen?.hit || rc?.screen?.blast ? 'pantalla' : null].filter(Boolean);
+  const on = [rc?.rocketLeague?.enabled ? 'Rocket League' : null, rc?.screen?.hit || rc?.screen?.down || rc?.screen?.blast ? 'pantalla' : null].filter(Boolean);
   return on.length ? `Activas: ${on.join(' y ')}` : 'Destellos con los juegos';
 }
 
@@ -1434,10 +1454,11 @@ function renderReactions() {
         ['goalFor', 'goalAgainst', 'demolished', 'demolish'].map((t) => reactionRow(t, 'rocketLeague', rc))) : null),
 
     h('section', { class: 'card' },
-      h('h2', {}, 'Pantalla (cualquier juego)'),
-      h('p', { class: 'hint' }, 'Mira la pantalla principal. Muchos juegos ponen rojos los bordes cuando te pegan, o se aclara todo con una explosión. Compara con lo que venía mostrando, así una escena roja o clara no dispara nada.'),
+      h('h2', {}, 'League of Legends y Counter-Strike'),
+      h('p', { class: 'hint' }, 'Mira sólo la ventana del juego, y sólo mientras está abierto. La lee muy chica (48 píxeles de ancho), así que no se puede leer un texto normal, y no la guarda ni la envía. En Counter-Strike también sabe de qué lado vino el disparo.'),
       h('div', { class: 'reaction-list' },
         reactionRow('hit', 'screen', rc),
+        reactionRow('down', 'screen', rc),
         reactionRow('blast', 'screen', rc)),
       slider({
         label: 'Sensibilidad',
@@ -1617,10 +1638,13 @@ async function init() {
 
   engine.setEffects(ui.effects);
   engine.setFps(ui.settings.fps);
+  engine.setCaptureOff(ui.settings.captureOff);
   engine.setDisplays(ui.displays);
   syncMonitor();
   engine.setDevices(ui.devices);
   engine.setPaused(ui.paused);
+  ui.game = await api.getGame();
+  engine.setGame(ui.game);
   engine.start();
   ready = true;
   refreshTimer();
@@ -1668,14 +1692,22 @@ function listen() {
     if (!ready) return;
     syncMonitor();
     engine.setFps(settings.fps);
+    const readingChanged = engine.captureOff !== Boolean(settings.captureOff);
+    engine.setCaptureOff(settings.captureOff);
     if (ui.view === 'setup') render();
-    if (ui.settingsOpen) render();
+    if (ui.settingsOpen || readingChanged) render();
     else updateSaveUI();
   });
   api.on('reaction', (r) => {
     const rc = ui.settings.reactions;
     if (!rc?.rocketLeague?.enabled || rc.rocketLeague[r.type] === false) return;
     engine.react(r.type, { color: r.color || rc.colors?.[r.type] });
+  });
+  api.on('game', (game) => {
+    ui.game = game;
+    if (!ready) return;
+    engine.setGame(game);
+    render();
   });
   api.on('timer', (state) => {
     ui.timer = state;

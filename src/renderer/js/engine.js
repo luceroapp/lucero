@@ -7,6 +7,7 @@ import { AudioAnalyzer } from './audio.js';
 import { renderEffect, resolveParams } from './effects.js';
 import { hexToRgb, hsv } from './color.js';
 import { ReactionMixer, FlashDetector } from './reactions.js';
+import { HitDetector } from './hits.js';
 
 const STREAMING = new Set(['screen', 'software', 'music', 'test']);
 
@@ -100,7 +101,10 @@ export class Engine {
     this.monitor = null; // tamaño del monitor en mm (Mi setup)
     this.reactions = new ReactionMixer();
     this.flashes = new FlashDetector();
+    this.hits = new HitDetector();
     this.reactionCfg = null; // settings.reactions
+    this.game = null; // juego conocido que está abierto: { id, label, sourceId }
+    this.captureOff = false; // lectura de pantalla en pausa
   }
 
   // Ajustes de las reacciones (qué está prendido, intensidad, qué luces no reaccionan).
@@ -109,13 +113,34 @@ export class Engine {
     this.reactionCfg = cfg || null;
     if (JSON.stringify(cfg?.screen) !== before) {
       this.flashes.reset();
+      this.hits.reset();
       this.reconcile();
     }
   }
 
   wantsScreenReactions() {
     const s = this.reactionCfg?.screen;
-    return Boolean(s && (s.hit || s.blast));
+    return Boolean(s && (s.hit || s.down || s.blast));
+  }
+
+  setGame(game) {
+    this.game = game || null;
+    this.hits.setProfile(this.game?.id);
+    this.flashes.reset();
+    this.reconcile();
+  }
+
+  setCaptureOff(off) {
+    if (this.captureOff === Boolean(off)) return;
+    this.captureOff = Boolean(off);
+    // Sin lectura, las luces en modo Pantalla se apagan en vez de quedar con el último cuadro.
+    if (this.captureOff) for (const run of this.runs.values()) run.prev = null;
+    this.reconcile();
+  }
+
+  // Captura de la ventana del juego, o null si no corresponde mirar.
+  gameCapture() {
+    return !this.paused && !this.captureOff && this.game && this.wantsScreenReactions() ? `game:${this.game.sourceId}` : null;
   }
 
   // Dispara una reacción (desde un juego, la pantalla o el botón Probar).
@@ -226,9 +251,10 @@ export class Engine {
   // Abre sólo las capturas que hacen falta (pantallas en uso y audio).
   reconcile() {
     const active = this.paused ? [] : this.devices;
-    const displays = [...new Set(active.filter((d) => modeOf(d) === 'screen').map((d) => this.displayFor(d)?.id ?? 'null'))];
-    // Las reacciones de pantalla miran la pantalla principal.
-    if (!this.paused && this.wantsScreenReactions() && !displays.includes('null')) displays.push('null');
+    const displays = this.captureOff ? [] : [...new Set(active.filter((d) => modeOf(d) === 'screen').map((d) => this.displayFor(d)?.id ?? 'null'))];
+    // Los golpes se buscan sólo en la ventana del juego, nunca en toda la pantalla.
+    const game = this.gameCapture();
+    if (game) displays.push(game);
     this.capture.sync(displays);
     const needAudio =
       this.wantAudio ||
@@ -244,13 +270,14 @@ export class Engine {
     this.ticks += 1;
     const time = now / 1000;
     if (this.audio.running) this.audio.update(now);
-    if (!this.paused && this.wantsScreenReactions()) {
-      const frame = this.capture.grab('null');
-      if (frame) {
-        const s = this.reactionCfg.screen;
-        for (const type of this.flashes.update(frame, time, s.sensitivity)) {
-          if (s[type]) this.react(type, { color: this.reactionCfg.colors?.[type] });
-        }
+    const game = this.gameCapture();
+    const gameFrame = game && this.capture.grab(game);
+    if (gameFrame) {
+      const s = this.reactionCfg.screen;
+      const events = this.hits.update(gameFrame, time, s.sensitivity);
+      if (this.flashes.update(gameFrame, time, s.sensitivity)) events.push({ type: 'blast' });
+      for (const { type, side } of events) {
+        if (s[type]) this.react(type, { color: this.reactionCfg.colors?.[type], side });
       }
     }
     const intensity = Math.max(0, Math.min(100, this.reactionCfg?.intensity ?? 100)) / 100;

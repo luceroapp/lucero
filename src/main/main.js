@@ -17,6 +17,7 @@ const { readSyncLight } = require('./importer');
 const { DeviceManager } = require('./devices/manager');
 const { Controller } = require('./controller');
 const rocketLeague = require('./reactions/rocketleague');
+const { GameWatcher, findGame } = require('./reactions/games');
 const { Scheduler } = require('./schedule');
 
 const ARGS = process.argv;
@@ -38,12 +39,13 @@ let store;
 let manager;
 let controller;
 let rl = null; // Rocket League (reacciones)
+let games = null; // qué juego conocido está abierto (detección de golpes)
 let scheduler = null; // horarios y temporizador
 let quitting = false;
 let locked = false;
 let syncLightRunning = false;
 let sessionCancelTimer = null;
-let captureRequest = { displayId: null, audio: false };
+let captureRequest = { displayId: null, audio: false, game: false };
 
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
@@ -118,7 +120,9 @@ function createWindow() {
 function createTray() {
   const image = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(image);
-  tray.setToolTip('Lucero');
+  const tip = () => tray.setToolTip(games.current ? `Lucero: leyendo ${games.current.label}` : 'Lucero');
+  tip();
+  games.on('game', tip);
   const menu = () =>
     Menu.buildFromTemplate([
       { label: 'Abrir Lucero', click: showWindow },
@@ -129,6 +133,12 @@ function createTray() {
           else await controller.pause('manual');
           tray.setContextMenu(menu());
         },
+      },
+      {
+        label: 'Pausar lectura de pantalla',
+        type: 'checkbox',
+        checked: Boolean(controller.settings.captureOff),
+        click: (item) => controller.setSettingNow('captureOff', item.checked),
       },
       {
         label: 'Iniciar con Windows',
@@ -145,11 +155,32 @@ function createTray() {
   tray.on('click', showWindow);
 }
 
+// Ventanas abiertas, sin miniaturas: sólo interesa el título.
+const listWindows = () => desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
+
+const wantsGames = () => {
+  const s = controller.settings;
+  const r = s.reactions?.screen;
+  return !s.captureOff && !controller.paused && Boolean(r && (r.hit || r.down || r.blast));
+};
+
 // getDisplayMedia() en la interfaz pide permiso acá: elegimos la pantalla sin mostrar diálogos.
 function setupCapture() {
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
-    const { displayId, audio } = captureRequest;
+    const { displayId, audio, game } = captureRequest;
     try {
+      if (controller.settings.captureOff && !audio) {
+        callback({});
+        return;
+      }
+      if (game) {
+        // Sólo la ventana del juego. Si ya no está, no se entrega nada (nunca la pantalla entera).
+        const windows = wantsGames() ? await listWindows() : [];
+        const found = findGame(windows);
+        const source = found && windows.find((s) => s.id === found.sourceId);
+        callback(source ? { video: source } : {});
+        return;
+      }
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
       const primary = String(screen.getPrimaryDisplay().id);
       const source =
@@ -211,6 +242,7 @@ function setupIpc() {
     packaged: app.isPackaged,
     syncLightRunning,
   }));
+  ipcMain.handle('game:get', () => games.current);
   ipcMain.handle('displays:get', () => displays());
   ipcMain.handle('reactions:rl-info', () => ({ ...rocketLeague.findInstall(), ...rl.status() }));
   ipcMain.handle('reactions:rl-enable', () => {
@@ -247,7 +279,7 @@ function setupIpc() {
   ipcMain.handle('folder:data', () => shell.openPath(app.getPath('userData')));
   ipcMain.handle('folder:effects', () => (app.isPackaged ? '' : shell.openPath(EFFECTS_DIR)));
   ipcMain.handle('capture:prepare', (_e, opts) => {
-    captureRequest = { displayId: opts?.displayId ?? null, audio: Boolean(opts?.audio) };
+    captureRequest = { displayId: opts?.displayId ?? null, audio: Boolean(opts?.audio), game: Boolean(opts?.game) };
   });
   ipcMain.on('device:frame', (_e, uuid, rgb, grid) => controller.frame(uuid, rgb, grid));
   ipcMain.on('device:rhythm-level', (_e, uuid, level) => controller.rhythmLevel(uuid, level));
@@ -291,6 +323,7 @@ async function quit({ ask = false } = {}) {
   }
   quitting = true;
   rl?.stop();
+  games?.stop();
   scheduler?.stop();
   const timeout = new Promise((r) => setTimeout(r, 3000));
   await Promise.race([controller.shutdown().catch((err) => log.error(err)), timeout]);
@@ -322,6 +355,11 @@ function start() {
   const syncRl = () => (controller.settings.reactions?.rocketLeague?.enabled ? rl.start() : rl.stop());
   controller.on('settings', syncRl);
   syncRl();
+  games = new GameWatcher({ listWindows, enabled: wantsGames, log });
+  games.on('game', (game) => send('game', game));
+  controller.on('settings', () => games.check());
+  controller.on('power', () => games.check());
+  games.start();
   // Horarios y temporizador: corren acá, así funcionan con la ventana cerrada.
   scheduler = new Scheduler({
     schedules: () => controller.settings.schedules || [],

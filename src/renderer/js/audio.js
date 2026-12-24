@@ -31,8 +31,9 @@ export class AudioAnalyzer {
     if (this.running || this.starting) return;
     this.starting = true;
     try {
+      // Chromium no da el audio sin video: se pide mínimo y se corta enseguida.
       await this.api.prepareCapture({ displayId: null, audio: true });
-      this.stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      this.stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { max: 16 }, height: { max: 16 } }, audio: true });
       this.stream.getVideoTracks().forEach((t) => t.stop());
       if (!this.stream.getAudioTracks().length) throw new Error('Windows no entregó el audio del sistema');
       this.ctx = new AudioContext();

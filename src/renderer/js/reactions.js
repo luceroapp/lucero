@@ -15,11 +15,12 @@ export const REACTIONS = {
   demolished: { label: 'Te demolieron', source: 'rocketLeague', pulses: 2, period: 0.3, attack: 0.03, decay: 0.3, wave: false, strength: 1 },
   demolish: { label: 'Demoliste a alguien', source: 'rocketLeague', pulses: 1, period: 1, attack: 0.04, decay: 0.5, wave: true, strength: 0.9 },
   hit: { label: 'Te pegaron', source: 'screen', pulses: 1, period: 1, attack: 0.03, decay: 0.45, wave: false, strength: 0.9 },
+  down: { label: 'Te eliminaron', source: 'screen', pulses: 1, period: 1, attack: 0.1, decay: 2, wave: false, strength: 0.9 },
   blast: { label: 'Destello o explosión', source: 'screen', pulses: 1, period: 1, attack: 0.03, decay: 0.55, wave: true, strength: 0.8 },
 };
 
 // Color de las que no lo trae el juego (los goles usan el color del equipo que lo hizo).
-export const DEFAULT_COLORS = { goalFor: '#2f7bff', goalAgainst: '#ff8a1f', demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', blast: '#ffffff' };
+export const DEFAULT_COLORS = { goalFor: '#2f7bff', goalAgainst: '#ff8a1f', demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', down: '#a00000', blast: '#ffffff' };
 
 const WAVE_SPEED = 1800; // mm por segundo: de la tira a los paneles en unas décimas
 
@@ -47,19 +48,29 @@ function distanceMm(led, monitor) {
   return Math.hypot((led.x - 0.5) * w, (led.y - 0.5) * h);
 }
 
+// Cuánto le toca a un LED un golpe que vino de un lado (1 = de ese lado, 0.1 = del opuesto).
+export function sideWeight(led, side, monitor) {
+  if (!side) return 1;
+  const x = led.wall ? 0.5 + led.wall[0] / (monitor?.width || 530) : led.x;
+  const y = led.wall ? 0.5 + led.wall[1] / (monitor?.height || 300) : led.y;
+  const near = { left: 1 - x, right: x, top: 1 - y, bottom: y }[side];
+  return Math.max(0.1, Math.min(1, (near - 0.3) / 0.4));
+}
+
 export class ReactionMixer {
   constructor() {
     this.active = [];
   }
 
   // type: una clave de REACTIONS. color: '#rrggbb' (opcional). strength: 0..1 extra.
-  trigger(type, { color, strength = 1 } = {}, now = performance.now() / 1000) {
+  // side: de qué lado vino ('left', 'right', 'top', 'bottom'), o nada para todas las luces.
+  trigger(type, { color, strength = 1, side = null } = {}, now = performance.now() / 1000) {
     const spec = REACTIONS[type];
     if (!spec) return false;
     const rgb = hexToRgb(color || DEFAULT_COLORS[type] || '#ffffff');
     // Dos goles no se apilan: el nuevo reemplaza al anterior del mismo tipo.
     this.active = this.active.filter((r) => r.type !== type);
-    this.active.push({ type, spec, rgb, start: now, strength: Math.max(0, Math.min(1, strength)) });
+    this.active.push({ type, spec, rgb, side, start: now, strength: Math.max(0, Math.min(1, strength)) });
     return true;
   }
 
@@ -79,7 +90,7 @@ export class ReactionMixer {
       let b = colors[i * 3 + 2];
       for (const rx of this.active) {
         const delay = rx.spec.wave ? distanceMm(led, monitor) / WAVE_SPEED : 0;
-        const w = envelope(rx.spec, now - rx.start - delay) * rx.spec.strength * rx.strength * intensity;
+        const w = envelope(rx.spec, now - rx.start - delay) * rx.spec.strength * rx.strength * intensity * sideWeight(led, rx.side, monitor);
         if (w <= 0) continue;
         r += (rx.rgb[0] - r) * w;
         g += (rx.rgb[1] - g) * w;
@@ -94,70 +105,40 @@ export class ReactionMixer {
   }
 }
 
-// Mira la pantalla y avisa cuando pasa algo de golpe:
-//   hit:   los bordes se ponen rojos (muchos juegos lo hacen cuando te pegan)
-//   blast: toda la pantalla se pone clara de golpe (explosiones, flashes)
-// Compara contra un promedio lento, así una escena roja o clara de por sí no dispara nada.
+// Avisa cuando toda la imagen se pone clara de golpe (explosiones, flashes). Compara contra un
+// promedio lento, así una escena clara de por sí no dispara nada. Los golpes: ver hits.js.
 export class FlashDetector {
   constructor() {
-    this.redBase = null;
-    this.lumBase = null;
-    this.last = { hit: -Infinity, blast: -Infinity };
-    // Se dispara al cruzar el umbral; para volver a dispararse tiene que bajar antes.
-    this.armed = { hit: true, blast: true };
+    this.last = -Infinity;
+    this.reset();
   }
 
   reset() {
-    this.redBase = null;
-    this.lumBase = null;
+    this.base = null;
+    // Se dispara al cruzar el umbral; para volver a dispararse tiene que bajar antes.
+    this.armed = true;
   }
 
-  // frame: { width, height, data } (RGBA). sensitivity: 0..100. Devuelve una lista de tipos.
+  // frame: { width, height, data } (RGBA). sensitivity: 0..100. Devuelve si hubo un destello.
   update(frame, now, sensitivity = 50) {
-    const { width: w, height: h, data } = frame;
-    const bx = Math.max(1, Math.round(w * 0.1));
-    const by = Math.max(1, Math.round(h * 0.12));
-    let red = 0;
-    let redN = 0;
+    const { data } = frame;
     let lum = 0;
-    let lumN = 0;
-    for (let y = 0; y < h; y += 2) {
-      const edgeRow = y < by || y >= h - by;
-      for (let x = 0; x < w; x += 2) {
-        const i = (y * w + x) * 4;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        lum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        lumN += 1;
-        if (edgeRow || x < bx || x >= w - bx) {
-          red += Math.max(0, r - (g + b) / 2);
-          redN += 1;
-        }
-      }
+    for (let i = 0; i < data.length; i += 4) lum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    lum /= (data.length / 4) * 255;
+    if (this.base === null) {
+      this.base = lum;
+      return false;
     }
-    red = red / Math.max(1, redN) / 255;
-    lum = lum / Math.max(1, lumN) / 255;
-    const events = [];
-    const s = Math.max(0, Math.min(100, sensitivity)) / 100;
-    if (this.redBase === null) {
-      this.redBase = red;
-      this.lumBase = lum;
-      return events;
+    const threshold = 0.4 - (Math.max(0, Math.min(100, sensitivity)) / 100) * 0.25;
+    const rise = lum - this.base;
+    if (rise < threshold * 0.5) this.armed = true;
+    const fired = this.armed && rise > threshold && lum > 0.55 && now - this.last > 1;
+    if (fired) {
+      this.last = now;
+      this.armed = false;
     }
-    const check = (type, rise, threshold, enough, cooldown) => {
-      if (rise < threshold * 0.5) this.armed[type] = true;
-      if (this.armed[type] && rise > threshold && enough && now - this.last[type] > cooldown) {
-        events.push(type);
-        this.last[type] = now;
-        this.armed[type] = false;
-      }
-    };
-    check('hit', red - this.redBase, 0.2 - s * 0.14, red > 0.08, 0.5);
-    check('blast', lum - this.lumBase, 0.4 - s * 0.25, lum > 0.55, 1);
-    // Promedio lento (~1,5 s): absorbe los cambios de escena, no los golpes.
-    this.redBase += (red - this.redBase) * 0.04;
-    this.lumBase += (lum - this.lumBase) * 0.04;
-    return events;
+    // Promedio lento (~1,5 s): absorbe los cambios de escena, no los destellos.
+    this.base += rise * 0.04;
+    return fired;
   }
 }
