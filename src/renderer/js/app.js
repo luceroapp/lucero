@@ -40,6 +40,7 @@ const ui = {
   effects: [],
   paused: false,
   game: null, // juego conocido que está abierto
+  openGame: null, // juego desplegado en Reacciones
   visible: true, // la ventana se ve (ni en la bandeja ni minimizada)
   version: '',
   packaged: false,
@@ -1456,6 +1457,55 @@ function rocketLeagueStatus(rc) {
     h('span', {}, ' Se conecta solo cuando abrís el juego. Si ya estaba abierto cuando se activó la Stats API, reinicialo.')));
 }
 
+// Un juego de la lista: plegado muestra el nombre y qué tiene prendido. Se abre de a uno, así la
+// lista queda corta aunque haya muchos. body: () => contenido, sólo se arma si está abierto.
+function gameItem(id, label, summary, body) {
+  const open = ui.openGame === id;
+  return h('div', { class: `game-item${open ? ' open' : ''}` },
+    h('button', {
+      type: 'button',
+      class: 'game-head',
+      id: `game-${id}`,
+      'aria-expanded': String(open),
+      onClick: () => {
+        ui.openGame = open ? null : id;
+        render();
+        const head = document.getElementById(`game-${id}`);
+        head.focus({ preventScroll: true });
+        head.scrollIntoView({ block: 'nearest' });
+      },
+    }, h('span', { class: 'game-name' }, label), h('span', { class: 'game-sub' }, summary), icon('chevron', 18)),
+    open ? h('div', { class: 'game-body' }, body()) : null);
+}
+
+function countOn(game, rc) {
+  const n = GAME_REACTIONS[game].filter((t) => rc[game]?.[t]).length;
+  return n ? `${n} de ${GAME_REACTIONS[game].length} prendidas` : 'Apagado';
+}
+
+function rocketLeagueSummary(rc) {
+  if (!rc.rocketLeague?.enabled) return 'Apagado';
+  if (ui.rl?.state !== 'connected') {
+    if (ui.rl?.found === false) return 'No lo encontré instalado';
+    if (ui.rl?.found && !ui.rl.enabled) return 'Falta activarlo en el juego';
+  }
+  return `${countOn('rocketLeague', rc)}${rc.rocketLeague.nitro ? ' y nitro' : ''}`;
+}
+
+// Lo que comparten los juegos que se leen de la pantalla.
+function hitSettings(rc) {
+  return [
+    slider({
+      label: 'Sensibilidad (la misma para Counter-Strike y League of Legends)',
+      value: rc.sensitivity ?? 50,
+      format: (v) => `${v}%`,
+      onChange: (v) => setReactions({ sensitivity: v }),
+      hint: 'Más alta: reacciona a cambios más chicos (y puede saltar de más).',
+    }),
+    h('p', { class: 'hint' }, 'Lucero mira sólo la ventana del juego, y sólo mientras está abierto. La lee muy chica (48 píxeles de ancho), así que no se puede leer un texto normal, y no la guarda ni la envía.'),
+  ];
+}
+
 function renderReactions() {
   const rc = ui.settings.reactions || {};
   const lights = ui.devices.filter((d) => d.caps.frames);
@@ -1466,37 +1516,29 @@ function renderReactions() {
         h('div', { class: 'chips' }, h('span', { class: 'chip subtle' }, 'Destellos encima de lo que estén mostrando las luces')))),
 
     h('section', { class: 'card' },
-      h('h2', {}, 'Rocket League'),
-      h('p', { class: 'hint' }, 'Usa la Stats API oficial del juego: no toca el juego ni el antitrampas.'),
-      toggle({ label: 'Reaccionar a Rocket League', checked: rc.rocketLeague?.enabled, onChange: (v) => setReactions({ rocketLeague: { enabled: v } }) }),
-      rocketLeagueStatus(rc),
-      rc.rocketLeague?.enabled ? [
-        reactionList('rocketLeague', rc),
-        toggle({ label: 'Goles con el color del equipo', checked: rc.rocketLeague.teamColors, onChange: (v) => setReactions({ rocketLeague: { teamColors: v } }) }),
-        h('h3', {}, 'Nitro'),
-        nitroSettings(rc),
-      ] : null),
-
-    h('section', { class: 'card' },
-      h('h2', {}, 'Counter-Strike'),
-      h('p', { class: 'hint' }, 'También sabe de qué lado vino el disparo.'),
-      reactionList('cs', rc)),
-
-    h('section', { class: 'card' },
-      h('h2', {}, 'League of Legends'),
-      h('p', { class: 'hint' }, 'Avisa los golpes fuertes, que son los que el juego marca en los bordes.'),
-      reactionList('lol', rc)),
-
-    h('section', { class: 'card' },
-      h('h2', {}, 'Detección de golpes'),
-      h('p', { class: 'hint' }, 'En Counter-Strike y League of Legends, Lucero mira sólo la ventana del juego, y sólo mientras está abierto. La lee muy chica (48 píxeles de ancho), así que no se puede leer un texto normal, y no la guarda ni la envía.'),
-      slider({
-        label: 'Sensibilidad',
-        value: rc.sensitivity ?? 50,
-        format: (v) => `${v}%`,
-        onChange: (v) => setReactions({ sensitivity: v }),
-        hint: 'Más alta: reacciona a cambios más chicos (y puede saltar de más).',
-      })),
+      h('h2', {}, 'Juegos'),
+      h('div', { class: 'game-list' },
+        gameItem('rocketLeague', 'Rocket League', rocketLeagueSummary(rc), () => [
+          h('p', { class: 'hint' }, 'Usa la Stats API oficial del juego: no toca el juego ni el antitrampas.'),
+          toggle({ label: 'Reaccionar a Rocket League', checked: rc.rocketLeague?.enabled, onChange: (v) => setReactions({ rocketLeague: { enabled: v } }) }),
+          rocketLeagueStatus(rc),
+          rc.rocketLeague?.enabled ? [
+            reactionList('rocketLeague', rc),
+            toggle({ label: 'Goles con el color del equipo', checked: rc.rocketLeague.teamColors, onChange: (v) => setReactions({ rocketLeague: { teamColors: v } }) }),
+            h('h3', {}, 'Nitro'),
+            nitroSettings(rc),
+          ] : null,
+        ]),
+        gameItem('cs', 'Counter-Strike', countOn('cs', rc), () => [
+          h('p', { class: 'hint' }, 'También sabe de qué lado vino el disparo.'),
+          reactionList('cs', rc),
+          hitSettings(rc),
+        ]),
+        gameItem('lol', 'League of Legends', countOn('lol', rc), () => [
+          h('p', { class: 'hint' }, 'Avisa los golpes fuertes, que son los que el juego marca en los bordes.'),
+          reactionList('lol', rc),
+          hitSettings(rc),
+        ]))),
 
     h('section', { class: 'card' },
       h('h2', {}, 'Cómo se ven'),

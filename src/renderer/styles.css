@@ -334,6 +334,17 @@ canvas.meter { width: 100%; height: 64px; border-radius: 10px; background: var(-
 .banner.ok { background: rgba(74, 216, 132, 0.08); border-color: rgba(74, 216, 132, 0.3); color: var(--good); }
 .banner .btn-row { margin-top: 10px; }
 .banner .btn span { color: inherit; }
+.game-list { display: flex; flex-direction: column; gap: 8px; }
+.game-item { border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.game-item.open { border-color: var(--line-2); }
+.game-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.game-head:hover { background: var(--panel-2); }
+.game-name { flex: 1; font-weight: 600; }
+.game-sub { font-size: 13px; opacity: 0.65; }
+.game-head svg { transition: transform 0.15s; }
+.game-item.open .game-head svg { transform: rotate(180deg); }
+.game-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 16px; }
+.game-body > .hint { margin: 0; }
 .reaction-list { display: flex; flex-direction: column; gap: 6px; }
 .reaction-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px auto; gap: 14px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); }
 .reaction-row .field { margin: 0; }
