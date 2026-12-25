@@ -145,18 +145,28 @@ cuando pasa algo en un juego. Al terminar, cada luz vuelve sola a lo que estaba 
 pantalla. Cada reacción se prende y se apaga por separado, tiene su color y un botón *Probar*. Abajo se elige la
 intensidad y qué luces reaccionan. Las luces apagadas no reaccionan.
 
-* **Rocket League**: gol a favor (tres destellos con el color de tu equipo, que salen del monitor hacia los paneles),
-  gol en contra (uno suave), te demolieron y demoliste a alguien. Usa la *Stats API*, una función oficial del juego:
-  no se mete en el juego ni lo toca el antitrampas. Viene apagada. Lucero la activa con el botón *Activar en Rocket
-  League*, que cambia `PacketSendRate=0` por `PacketSendRate=10` en `<juego>\TAGame\Config\DefaultStatsAPI.ini` y deja
-  una copia del original al lado (`DefaultStatsAPI.ini.antes-de-lucero`). El juego lee ese archivo al arrancar: si
-  estaba abierto, hay que reiniciarlo. Lucero se conecta por TCP al puerto 49123.
-  Para saber de qué equipo sos, mira a qué jugador sigue la cámara. Si todavía no lo sabe, festeja todos los goles.
-* **League of Legends y Counter-Strike**: *te pegaron*, *te eliminaron* (Counter-Strike) y *destello o explosión*, mirando
-  la imagen del juego. Cada juego lo muestra distinto, así que cada uno tiene su perfil en `src/renderer/js/hits.js`:
-  LoL tiñe de rojo los bordes con los golpes fuertes; Counter-Strike dibuja un arco rojo alrededor de la mira, y
-  de ahí sale el lado: se encienden más las luces de ese lado. La *sensibilidad* ajusta cuánto tiene que cambiar.
+* **Rocket League**: gol a favor, gol en contra, te explotan, explotás a otro, pelota al travesaño, atajás un gol,
+  cuenta regresiva, tiempo extra, ganaste y perdiste. Los goles pueden usar el color elegido o el del equipo que lo
+  hizo. Usa la *Stats API*, una función oficial del juego: no se mete en el juego ni lo toca el antitrampas. Viene
+  apagada. Lucero la activa con el botón *Activar en Rocket League*, que cambia `PacketSendRate=0` por
+  `PacketSendRate=10` en `<juego>\TAGame\Config\DefaultStatsAPI.ini` y deja una copia del original al lado
+  (`DefaultStatsAPI.ini.antes-de-lucero`). El juego lee ese archivo al arrancar: si estaba abierto, hay que
+  reiniciarlo. Lucero se conecta por TCP al puerto 49123.
+  Para saber de qué equipo sos, mira a qué jugador sigue la cámara. Si todavía no lo sabe, festeja todos los goles y
+  no avisa si ganaste o perdiste.
+* **Nitro (Rocket League)**: el brillo de las luces sigue a lo que queda en el tanque, del mínimo elegido (vacío) a todo
+  (lleno). La Stats API sólo manda el nitro a quien mira la partida, así que se lee el medidor de la pantalla (ver
+  `src/renderer/js/nitro.js`), durante el partido y con la interfaz del juego en su tamaño normal. Viene apagado.
+* **Counter-Strike y League of Legends**, cada uno con sus opciones: *te pegaron*, *te eliminaron* (Counter-Strike) y
+  *destello o explosión*, mirando la imagen del juego. Cada juego lo muestra distinto, así que cada uno tiene su perfil
+  en `src/renderer/js/hits.js`: LoL tiñe de rojo los bordes con los golpes fuertes; Counter-Strike dibuja un arco rojo
+  alrededor de la mira, y de ahí sale el lado: se encienden más las luces de ese lado. La *sensibilidad* ajusta cuánto
+  tiene que cambiar.
   EA Sports FC no muestra nada que se pueda detectar, y Rocket League usa la Stats API.
+
+Para no afectar al juego, su ventana se copia a 20 cuadros por segundo (`GAME_FPS`), sólo si hay algo prendido que la
+necesite, y Lucero dibuja su propia ventana sólo mientras se ve (10 veces por segundo si estás en otro programa).
+Más definición no mejora los aciertos en Counter-Strike ni en LoL: con 48, 96 y 192 píxeles dan lo mismo.
 
 Para medir el detector con un video: `node tools/medir-golpes.mjs video.mp4 --juego cs` (necesita ffmpeg).
 
@@ -171,7 +181,9 @@ Cómo se ve cada reacción (golpes, duración, onda) está en `src/renderer/js/r
 * **La definición es la mínima que alcanza**: 64 píxeles de ancho para el modo *Pantalla* y 48 para los golpes. A ese
   tamaño no se puede leer un texto normal. Chromium entrega la imagen a 192 píxeles y Lucero la achica antes de leerla
   (más chica se perdía el color; ver `CAPTURE_WIDTH` en `src/renderer/js/screen.js`).
-* **Los golpes se buscan sólo en la ventana del juego**, y sólo mientras está abierto. Para saber si está abierto se
+* **La excepción es el nitro de Rocket League**, si se prende: la imagen llega a 288 píxeles, pero sólo se lee el recorte
+  del medidor (36 × 36 píxeles), y sólo durante el partido.
+* **Los golpes y el nitro se buscan sólo en la ventana del juego**, y sólo mientras está abierto. Para saber si está abierto se
   comparan los títulos de las ventanas, que tampoco se guardan. El modo *Pantalla* sí lee la pantalla entera.
 * **Siempre hay un aviso** abajo a la izquierda cuando se está leyendo, con el botón *Pausar*. También está en el menú
   de la bandeja, y queda pausado aunque se reinicie Lucero.

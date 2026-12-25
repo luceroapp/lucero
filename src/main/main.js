@@ -12,12 +12,12 @@ const {
 } = require('electron');
 const { createLog } = require('./log');
 const { Store } = require('./store');
-const { SETTINGS } = require('./defaults');
+const { SETTINGS, migrateReactions } = require('./defaults');
 const { readSyncLight } = require('./importer');
 const { DeviceManager } = require('./devices/manager');
 const { Controller } = require('./controller');
 const rocketLeague = require('./reactions/rocketleague');
-const { GameWatcher, findGame } = require('./reactions/games');
+const { GAMES, GameWatcher, findGame, needsScreen } = require('./reactions/games');
 const { Scheduler } = require('./schedule');
 
 const ARGS = process.argv;
@@ -69,6 +69,8 @@ function showWindow() {
   win.focus();
 }
 
+const windowVisible = () => Boolean(win?.isVisible() && !win.isMinimized());
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1200,
@@ -94,6 +96,8 @@ function createWindow() {
     if (!HIDDEN) win.show();
     if (DEV) win.webContents.openDevTools({ mode: 'detach' });
   });
+  // Escondida o minimizada, la interfaz deja de dibujarse (las luces siguen).
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => send('visible', windowVisible()));
   // Cerrar la ventana la esconde en la bandeja; para salir: menú de la bandeja.
   win.on('close', (e) => {
     if (!quitting) {
@@ -158,10 +162,11 @@ function createTray() {
 // Ventanas abiertas, sin miniaturas: sólo interesa el título.
 const listWindows = () => desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
 
-const wantsGames = () => {
-  const s = controller.settings;
-  const r = s.reactions?.screen;
-  return !s.captureOff && !controller.paused && Boolean(r && (r.hit || r.down || r.blast));
+// settings.reactions si algún juego necesita que se mire su ventana; si no, null.
+const gamesConfig = () => {
+  const { captureOff, reactions } = controller.settings;
+  if (captureOff || controller.paused) return null;
+  return GAMES.some((g) => needsScreen(reactions, g.id)) ? reactions : null;
 };
 
 // getDisplayMedia() en la interfaz pide permiso acá: elegimos la pantalla sin mostrar diálogos.
@@ -175,8 +180,8 @@ function setupCapture() {
       }
       if (game) {
         // Sólo la ventana del juego. Si ya no está, no se entrega nada (nunca la pantalla entera).
-        const windows = wantsGames() ? await listWindows() : [];
-        const found = findGame(windows);
+        const windows = gamesConfig() ? await listWindows() : [];
+        const found = findGame(windows, gamesConfig());
         const source = found && windows.find((s) => s.id === found.sourceId);
         callback(source ? { video: source } : {});
         return;
@@ -243,6 +248,7 @@ function setupIpc() {
     syncLightRunning,
   }));
   ipcMain.handle('game:get', () => games.current);
+  ipcMain.handle('window:visible', windowVisible);
   ipcMain.handle('displays:get', () => displays());
   ipcMain.handle('reactions:rl-info', () => ({ ...rocketLeague.findInstall(), ...rl.status() }));
   ipcMain.handle('reactions:rl-enable', () => {
@@ -336,6 +342,9 @@ function start() {
   log.info(`[app] Lucero ${app.getVersion()} (Electron ${process.versions.electron})`);
   store = new Store(path.join(app.getPath('userData'), 'lucero.json'), { settings: SETTINGS, devices: {}, imported: {} });
   importSyncLight();
+  const { reactions } = store.get('settings');
+  const migrated = migrateReactions(reactions);
+  if (migrated !== reactions) store.persist(['settings', 'reactions'], migrated);
 
   manager = new DeviceManager({ log });
   const aspectFor = (displayId) => {
@@ -348,14 +357,14 @@ function start() {
   // El inicio con Windows sigue a lo guardado, no a lo que se está probando.
   controller.on('settings-saved', (saved) => applyLoginItem(saved));
   controller.on('power', (state) => send('power', state));
-  // Reacciones: Rocket League avisa goles y demoliciones; la interfaz hace el destello.
+  // Reacciones: Rocket League avisa lo que pasa; la interfaz hace el destello.
   rl = new rocketLeague.RocketLeague(log, { port: rocketLeague.findInstall().port || 49123 });
   rl.on('reaction', (r) => send('reaction', r));
   rl.on('status', (st) => send('reactions-status', st));
   const syncRl = () => (controller.settings.reactions?.rocketLeague?.enabled ? rl.start() : rl.stop());
   controller.on('settings', syncRl);
   syncRl();
-  games = new GameWatcher({ listWindows, enabled: wantsGames, log });
+  games = new GameWatcher({ listWindows, config: gamesConfig, log });
   games.on('game', (game) => send('game', game));
   controller.on('settings', () => games.check());
   controller.on('power', () => games.check());

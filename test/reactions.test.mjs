@@ -1,7 +1,41 @@
 // Pruebas de las reacciones: destellos encima de lo que muestran las luces.
 import test from 'node:test';
 import assert from 'node:assert';
-import { REACTIONS, envelope, duration, ReactionMixer, FlashDetector } from '../src/renderer/js/reactions.js';
+import { createRequire } from 'node:module';
+import { REACTIONS, GAME_REACTIONS, DEFAULT_COLORS, reactionColor, envelope, duration, ReactionMixer, FlashDetector } from '../src/renderer/js/reactions.js';
+
+const { SETTINGS, migrateReactions } = createRequire(import.meta.url)('../src/main/defaults');
+
+test('cada juego tiene sus opciones y sus colores', () => {
+  for (const [game, types] of Object.entries(GAME_REACTIONS)) {
+    for (const type of types) {
+      assert.ok(REACTIONS[type] && DEFAULT_COLORS[type], type);
+      assert.strictEqual(typeof SETTINGS.reactions[game][type], 'boolean', `${game}.${type}`);
+    }
+  }
+  const cfg = { cs: { colors: { hit: '#00ff00' } }, lol: { colors: {} } };
+  assert.strictEqual(reactionColor(cfg, 'cs', 'hit'), '#00ff00');
+  assert.strictEqual(reactionColor(cfg, 'lol', 'hit'), DEFAULT_COLORS.hit);
+});
+
+test('la configuración de antes pasa a la de cada juego', () => {
+  const old = {
+    intensity: 70,
+    rocketLeague: { enabled: true, demolish: true },
+    screen: { hit: true, blast: false, sensitivity: 60 },
+    colors: { demolished: '#ff1a1a', demolish: '#123456', hit: '#00ff00', blast: '#ffffff' },
+    devices: { a: false },
+  };
+  assert.deepStrictEqual(migrateReactions(old), {
+    intensity: 70,
+    sensitivity: 60,
+    rocketLeague: { enabled: true, demolish: true, colors: { demolish: '#123456' } },
+    cs: { hit: true, down: false, blast: false, colors: { hit: '#00ff00' } },
+    lol: { hit: true, blast: false, colors: { hit: '#00ff00' } },
+    devices: { a: false },
+  });
+  assert.strictEqual(migrateReactions(SETTINGS.reactions), SETTINGS.reactions, 'la nueva no se toca');
+});
 
 test('cada reacción sube, baja y termina', () => {
   for (const [type, spec] of Object.entries(REACTIONS)) {

@@ -2,14 +2,20 @@
 // (pantalla, efecto o vista previa) y se los manda al proceso principal.
 import { buildLayout } from './layout.js';
 import { productById } from './products.js';
-import { CaptureManager, screenColors } from './screen.js';
+import { CaptureManager, GAME_FPS, screenColors } from './screen.js';
 import { AudioAnalyzer } from './audio.js';
 import { renderEffect, resolveParams } from './effects.js';
 import { hexToRgb, hsv } from './color.js';
-import { ReactionMixer, FlashDetector } from './reactions.js';
+import { ReactionMixer, FlashDetector, reactionColor } from './reactions.js';
 import { HitDetector } from './hits.js';
+import { NitroReader } from './nitro.js';
 
 const STREAMING = new Set(['screen', 'software', 'music', 'test']);
+// Modos en los que el brillo puede seguir al nitro. Los efectos del firmware no: los reemplazaría
+// la aproximación de la vista previa todo el partido.
+const DIMMABLE = new Set(['color', 'screen', 'software', 'music']);
+const NITRO_TEST = 3; // segundos que dura el botón Probar del nitro
+
 
 export const modeOf = (dev) => (dev.testing ? 'test' : dev.config.mode);
 
@@ -102,6 +108,12 @@ export class Engine {
     this.reactions = new ReactionMixer();
     this.flashes = new FlashDetector();
     this.hits = new HitDetector();
+    this.nitro = new NitroReader();
+    this.nitroLevel = null; // 0..1, o null si no se ve el medidor
+    this.nitroGain = 1; // por cuánto se multiplica el brillo
+    this.nitroTest = -Infinity;
+    this.playing = false; // Rocket League avisa que hay un partido en juego
+    this.nextGameRead = 0;
     this.reactionCfg = null; // settings.reactions
     this.game = null; // juego conocido que está abierto: { id, label, sourceId }
     this.captureOff = false; // lectura de pantalla en pausa
@@ -109,25 +121,27 @@ export class Engine {
 
   // Ajustes de las reacciones (qué está prendido, intensidad, qué luces no reaccionan).
   setReactions(cfg) {
-    const before = JSON.stringify(this.reactionCfg?.screen);
+    const before = this.gameCapture();
     this.reactionCfg = cfg || null;
-    if (JSON.stringify(cfg?.screen) !== before) {
-      this.flashes.reset();
-      this.hits.reset();
-      this.reconcile();
-    }
+    if (this.gameCapture() !== before) this.resetGame();
   }
 
-  wantsScreenReactions() {
-    const s = this.reactionCfg?.screen;
-    return Boolean(s && (s.hit || s.down || s.blast));
+  // Rocket League está en un partido (y no en el menú o una repetición).
+  setPlaying(on) {
+    this.playing = Boolean(on);
+  }
+
+  resetGame() {
+    this.hits.setProfile(this.game?.id);
+    this.flashes.reset();
+    this.nitro.reset();
+    this.nitroLevel = null;
+    this.reconcile();
   }
 
   setGame(game) {
     this.game = game || null;
-    this.hits.setProfile(this.game?.id);
-    this.flashes.reset();
-    this.reconcile();
+    this.resetGame();
   }
 
   setCaptureOff(off) {
@@ -140,7 +154,53 @@ export class Engine {
 
   // Captura de la ventana del juego, o null si no corresponde mirar.
   gameCapture() {
-    return !this.paused && !this.captureOff && this.game && this.wantsScreenReactions() ? `game:${this.game.sourceId}` : null;
+    if (this.paused || this.captureOff || !this.game) return null;
+    const { id, sourceId } = this.game;
+    const cfg = this.reactionCfg?.[id];
+    if (id === 'rocketLeague') return cfg?.enabled && cfg.nitro ? `nitro:${sourceId}` : null;
+    return cfg && (cfg.hit || cfg.down || cfg.blast) ? `game:${sourceId}` : null;
+  }
+
+  // Mira la ventana del juego: golpes, o el nitro en Rocket League.
+  readGame(time) {
+    const id = this.gameCapture();
+    if (!id) {
+      this.nitroLevel = null;
+      return;
+    }
+    // Al ritmo de la captura: más seguido sería leer dos veces el mismo cuadro.
+    if (time < this.nextGameRead) return;
+    this.nextGameRead = Math.max(this.nextGameRead + 1 / GAME_FPS, time);
+    if (id.startsWith('nitro:')) {
+      if (!this.playing) this.nitro.reset();
+      const frame = this.playing && this.capture.grab(id);
+      this.nitroLevel = frame ? this.nitro.update(frame, time) : null;
+      return;
+    }
+    const frame = this.capture.grab(id);
+    if (!frame) return;
+    const cfg = this.reactionCfg[this.game.id];
+    const events = this.hits.update(frame, time, this.reactionCfg.sensitivity);
+    if (cfg.blast && this.flashes.update(frame, time, this.reactionCfg.sensitivity)) events.push({ type: 'blast' });
+    for (const { type, side } of events) {
+      if (cfg[type]) this.react(type, { color: reactionColor(this.reactionCfg, this.game.id, type), side });
+    }
+  }
+
+  // Muestra cómo se ve vaciar y volver a llenar el tanque.
+  testNitro() {
+    this.nitroTest = performance.now() / 1000;
+  }
+
+  // Brillo según el nitro: del mínimo elegido (tanque vacío) a todo (lleno). Sin medidor, vuelve
+  // de a poco a lo normal.
+  updateNitro(time, dt) {
+    const t = (time - this.nitroTest) / NITRO_TEST;
+    const level = t < 1 ? Math.abs(1 - 2 * t) : this.nitroLevel;
+    const min = Math.max(10, Math.min(100, this.reactionCfg?.rocketLeague?.nitroMin ?? 40)) / 100;
+    if (level !== null) this.nitroGain = min + (1 - min) * level;
+    else if (this.nitroGain < 1) this.nitroGain = Math.min(1, this.nitroGain + dt / 0.5);
+    return this.nitroGain;
   }
 
   // Dispara una reacción (desde un juego, la pantalla o el botón Probar).
@@ -270,16 +330,8 @@ export class Engine {
     this.ticks += 1;
     const time = now / 1000;
     if (this.audio.running) this.audio.update(now);
-    const game = this.gameCapture();
-    const gameFrame = game && this.capture.grab(game);
-    if (gameFrame) {
-      const s = this.reactionCfg.screen;
-      const events = this.hits.update(gameFrame, time, s.sensitivity);
-      if (this.flashes.update(gameFrame, time, s.sensitivity)) events.push({ type: 'blast' });
-      for (const { type, side } of events) {
-        if (s[type]) this.react(type, { color: this.reactionCfg.colors?.[type], side });
-      }
-    }
+    this.readGame(time);
+    const gain = this.updateNitro(time, dt);
     const intensity = Math.max(0, Math.min(100, this.reactionCfg?.intensity ?? 100)) / 100;
     const reacting = !this.paused && this.reactions.busy(time);
 
@@ -311,9 +363,13 @@ export class Engine {
       }
       if (!colors) colors = hardwarePreview(dev, layout, time, this.audio);
       let overlaid = false;
+      if (gain < 1 && !this.paused && DIMMABLE.has(mode) && this.reacts(dev)) {
+        colors = colors.map((v) => v * gain); // copia: no tocar el cuadro guardado
+        overlaid = true;
+      }
       if (reacting && this.reacts(dev)) {
         colors = Float32Array.from(colors); // no tocar el cuadro guardado del efecto
-        overlaid = this.reactions.apply(colors, layout, { now: time, monitor: this.monitor, intensity });
+        overlaid = this.reactions.apply(colors, layout, { now: time, monitor: this.monitor, intensity }) || overlaid;
       }
       this.syncOverlay(dev, run, mode, overlaid, now);
       const bytes = toBytes(colors);

@@ -4,7 +4,7 @@ import { Preview } from './preview.js';
 import { loadEffects, resolveParams } from './effects.js';
 import { h, icon, slider, toggle, select, segmented, colorField, numberField, button, toast } from './ui.js';
 import { SetupView } from './setup.js';
-import { REACTIONS, DEFAULT_COLORS } from './reactions.js';
+import { REACTIONS, GAME_REACTIONS, reactionColor } from './reactions.js';
 import {
   allProducts, productById, autoArrange, moveGroup, monitorSizeMm, groupBounds, localPolygon, nodePolygon, yTips,
   CUSTOM_SHAPES, customShape, buildCustomProduct, setCustomSource,
@@ -40,6 +40,7 @@ const ui = {
   effects: [],
   paused: false,
   game: null, // juego conocido que está abierto
+  visible: true, // la ventana se ve (ni en la bandeja ni minimizada)
   version: '',
   packaged: false,
   syncLightRunning: false,
@@ -1368,8 +1369,9 @@ function renderSchedules() {
 
 function reactionsSummary() {
   const rc = ui.settings?.reactions;
-  const on = [rc?.rocketLeague?.enabled ? 'Rocket League' : null, rc?.screen?.hit || rc?.screen?.down || rc?.screen?.blast ? 'pantalla' : null].filter(Boolean);
-  return on.length ? `Activas: ${on.join(' y ')}` : 'Destellos con los juegos';
+  const any = (game) => GAME_REACTIONS[game].some((t) => rc?.[game]?.[t]);
+  const on = [rc?.rocketLeague?.enabled ? 'Rocket League' : null, any('cs') ? 'CS' : null, any('lol') ? 'LoL' : null].filter(Boolean);
+  return on.length ? `Activas: ${on.join(', ')}` : 'Destellos con los juegos';
 }
 
 async function refreshRocketLeague() {
@@ -1386,18 +1388,36 @@ function setReactions(patchObj) {
   render();
 }
 
-function testReaction(type) {
-  const rc = ui.settings.reactions || {};
-  engine.react(type, { color: rc.colors?.[type] || DEFAULT_COLORS[type] });
+// Fila de una reacción: prenderla, elegir el color y probarla.
+function reactionRow(game, type, rc) {
+  return h('div', { class: 'reaction-row' },
+    toggle({ label: REACTIONS[type].label, checked: rc[game]?.[type], onChange: (v) => setReactions({ [game]: { [type]: v } }) }),
+    type.startsWith('goal') && rc[game]?.teamColors
+      ? h('span', { class: 'hint reaction-note' }, 'Color del equipo que lo hizo')
+      : colorField({ label: 'Color', value: reactionColor(rc, game, type), onInput: (v) => setReactionsQuiet({ [game]: { colors: { [type]: v } } }) }),
+    button('Probar', () => engine.react(type, { color: reactionColor(ui.settings.reactions, game, type) }), { iconName: 'bolt' }));
 }
 
-function reactionRow(type, group, rc) {
-  const on = Boolean(rc[group]?.[type]);
-  const colorable = !type.startsWith('goal');
-  return h('div', { class: 'reaction-row' },
-    toggle({ label: REACTIONS[type].label, checked: on, onChange: (v) => setReactions({ [group]: { [type]: v } }) }),
-    colorable ? colorField({ label: 'Color', value: rc.colors?.[type] || DEFAULT_COLORS[type], onInput: (v) => setReactionsQuiet({ colors: { [type]: v } }) }) : h('span', { class: 'hint reaction-note' }, 'Color del equipo que lo hizo'),
-    button('Probar', () => testReaction(type), { iconName: 'bolt' }));
+const reactionList = (game, rc) => h('div', { class: 'reaction-list' }, GAME_REACTIONS[game].map((t) => reactionRow(game, t, rc)));
+
+// Brillo de las luces según el nitro que queda.
+function nitroSettings(rc) {
+  const on = Boolean(rc.rocketLeague.nitro);
+  return [
+    h('div', { class: 'reaction-row' },
+      toggle({ label: 'El brillo sigue al nitro', checked: on, onChange: (v) => setReactions({ rocketLeague: { nitro: v } }) }),
+      h('span', { class: 'hint reaction-note' }, 'Tanque lleno, todo el brillo'),
+      button('Probar', () => engine.testNitro(), { iconName: 'bolt' })),
+    on ? slider({
+      label: 'Brillo con el tanque vacío',
+      value: rc.rocketLeague.nitroMin ?? 40,
+      min: 10,
+      format: (v) => `${v}%`,
+      onChange: (v) => setReactions({ rocketLeague: { nitroMin: v } }),
+      hint: 'Del brillo que ya tiene cada luz. No afecta a los efectos propios del controlador.',
+    }) : null,
+    h('p', { class: 'hint' }, 'El juego no avisa cuánto nitro queda, así que Lucero mira el medidor de abajo a la derecha: sólo ese pedacito de la ventana del juego, sin guardarlo ni enviarlo. Anda con la interfaz del juego en su tamaño normal.'),
+  ];
 }
 
 // Igual que setReactions pero sin redibujar (para el selector de color, que se arrastra).
@@ -1413,7 +1433,7 @@ function setReactionsQuiet(patchObj) {
 function rocketLeagueStatus(rc) {
   const info = ui.rl || {};
   if (!rc.rocketLeague?.enabled) return null;
-  if (info.state === 'connected') return h('div', { class: 'banner ok' }, icon('bolt', 18), h('div', {}, h('strong', {}, 'Conectado con Rocket League.'), h('span', {}, ' Los goles y las demoliciones se van a ver en las luces.')));
+  if (info.state === 'connected') return h('div', { class: 'banner ok' }, icon('bolt', 18), h('div', {}, h('strong', {}, 'Conectado con Rocket League.'), h('span', {}, ' Lo que pase en el partido se va a ver en las luces.')));
   if (info.found === false) {
     return h('div', { class: 'banner' }, icon('target', 18), h('div', {},
       h('strong', {}, 'No encontré Rocket League instalado.'),
@@ -1450,21 +1470,31 @@ function renderReactions() {
       h('p', { class: 'hint' }, 'Usa la Stats API oficial del juego: no toca el juego ni el antitrampas.'),
       toggle({ label: 'Reaccionar a Rocket League', checked: rc.rocketLeague?.enabled, onChange: (v) => setReactions({ rocketLeague: { enabled: v } }) }),
       rocketLeagueStatus(rc),
-      rc.rocketLeague?.enabled ? h('div', { class: 'reaction-list' },
-        ['goalFor', 'goalAgainst', 'demolished', 'demolish'].map((t) => reactionRow(t, 'rocketLeague', rc))) : null),
+      rc.rocketLeague?.enabled ? [
+        reactionList('rocketLeague', rc),
+        toggle({ label: 'Goles con el color del equipo', checked: rc.rocketLeague.teamColors, onChange: (v) => setReactions({ rocketLeague: { teamColors: v } }) }),
+        h('h3', {}, 'Nitro'),
+        nitroSettings(rc),
+      ] : null),
 
     h('section', { class: 'card' },
-      h('h2', {}, 'League of Legends y Counter-Strike'),
-      h('p', { class: 'hint' }, 'Mira sólo la ventana del juego, y sólo mientras está abierto. La lee muy chica (48 píxeles de ancho), así que no se puede leer un texto normal, y no la guarda ni la envía. En Counter-Strike también sabe de qué lado vino el disparo.'),
-      h('div', { class: 'reaction-list' },
-        reactionRow('hit', 'screen', rc),
-        reactionRow('down', 'screen', rc),
-        reactionRow('blast', 'screen', rc)),
+      h('h2', {}, 'Counter-Strike'),
+      h('p', { class: 'hint' }, 'También sabe de qué lado vino el disparo.'),
+      reactionList('cs', rc)),
+
+    h('section', { class: 'card' },
+      h('h2', {}, 'League of Legends'),
+      h('p', { class: 'hint' }, 'Avisa los golpes fuertes, que son los que el juego marca en los bordes.'),
+      reactionList('lol', rc)),
+
+    h('section', { class: 'card' },
+      h('h2', {}, 'Detección de golpes'),
+      h('p', { class: 'hint' }, 'En Counter-Strike y League of Legends, Lucero mira sólo la ventana del juego, y sólo mientras está abierto. La lee muy chica (48 píxeles de ancho), así que no se puede leer un texto normal, y no la guarda ni la envía.'),
       slider({
         label: 'Sensibilidad',
-        value: rc.screen?.sensitivity ?? 50,
+        value: rc.sensitivity ?? 50,
         format: (v) => `${v}%`,
-        onChange: (v) => setReactions({ screen: { sensitivity: v } }),
+        onChange: (v) => setReactions({ sensitivity: v }),
         hint: 'Más alta: reacciona a cambios más chicos (y puede saltar de más).',
       })),
 
@@ -1556,8 +1586,17 @@ function renderSetup() {
 
 // ---------- animación (vista previa, mini tiras, medidor) ----------
 
+// Sólo dibuja lo que se ve: con la ventana escondida, nada, y mientras se usa otro programa (un
+// juego, por ejemplo), 10 veces por segundo. Las luces no dependen de esto: las mueve el motor.
 let frameCount = 0;
 function animate() {
+  const focused = document.hasFocus();
+  if (ui.visible) drawFrame(focused);
+  if (ui.visible && focused) requestAnimationFrame(animate);
+  else setTimeout(animate, ui.visible ? 100 : 300);
+}
+
+function drawFrame(everyFrame) {
   frameCount += 1;
   if (ui.view === 'setup' && setupView.canvas.isConnected) setupView.draw();
   const dev = selectedDevice();
@@ -1569,7 +1608,7 @@ function animate() {
       preview.draw({ layout: run.layout, bytes, aspect: engine.aspect(dev), brightness: dev.config.mode === 'off' ? 0 : b });
     }
   }
-  if (frameCount % 6 === 0) {
+  if (!everyFrame || frameCount % 6 === 0) {
     for (const [uuid, el] of strips) {
       const bytes = engine.frames.get(uuid);
       if (!bytes || bytes.length < 3) continue;
@@ -1591,7 +1630,6 @@ function animate() {
     }
   }
   if (meterCanvas) drawMeter(meterCanvas);
-  requestAnimationFrame(animate);
 }
 
 function drawMeter(canvas) {
@@ -1643,8 +1681,11 @@ async function init() {
   syncMonitor();
   engine.setDevices(ui.devices);
   engine.setPaused(ui.paused);
+  ui.visible = await api.isVisible();
   ui.game = await api.getGame();
   engine.setGame(ui.game);
+  ui.rl = await api.rocketLeagueInfo();
+  engine.setPlaying(ui.rl.playing);
   engine.start();
   ready = true;
   refreshTimer();
@@ -1701,8 +1742,9 @@ function listen() {
   api.on('reaction', (r) => {
     const rc = ui.settings.reactions;
     if (!rc?.rocketLeague?.enabled || rc.rocketLeague[r.type] === false) return;
-    engine.react(r.type, { color: r.color || rc.colors?.[r.type] });
+    engine.react(r.type, { color: (rc.rocketLeague.teamColors && r.color) || reactionColor(rc, 'rocketLeague', r.type) });
   });
+  api.on('visible', (on) => { ui.visible = on; });
   api.on('game', (game) => {
     ui.game = game;
     if (!ready) return;
@@ -1715,8 +1757,10 @@ function listen() {
   });
   api.on('schedule-fired', ({ action, why }) => toast(`${why[0].toUpperCase()}${why.slice(1)}: ${action === 'on' ? 'se prendieron' : 'se apagaron'} las luces.`));
   api.on('reactions-status', (st) => {
+    const changed = ui.rl?.state !== st.state;
     ui.rl = { ...(ui.rl || {}), ...st };
-    if (ready && ui.view === 'reactions') render();
+    engine.setPlaying(st.playing);
+    if (ready && changed && ui.view === 'reactions') render();
   });
   api.on('power', ({ paused }) => {
     ui.paused = paused;

@@ -1,4 +1,4 @@
-// Juegos en los que Lucero puede mirar la pantalla para detectar golpes.
+// Juegos en los que Lucero puede mirar la pantalla (golpes, o el nitro en Rocket League).
 //
 // Se busca la ventana del juego por su título y se captura sólo esa ventana: el escritorio, el
 // navegador y las demás ventanas quedan afuera. Si el juego no está abierto, no se captura nada.
@@ -8,15 +8,24 @@ const { EventEmitter } = require('events');
 const POLL_MS = 4000;
 
 // Títulos completos, para no confundir el juego con una página que lo nombra.
-// "id" es el perfil de src/renderer/js/hits.js.
+// "id" es la clave del juego en settings.reactions.
 const GAMES = [
   { id: 'lol', label: 'League of Legends', title: /^League of Legends \(TM\) Client$/ },
+  { id: 'rocketLeague', label: 'Rocket League', title: /^Rocket League( \(\d+-bit, [^()]*\))?$/ },
   { id: 'cs', label: 'Counter-Strike', title: /^Counter-Strike( 2|: Global Offensive( - Direct3D \d+)?)$/ },
 ];
 
-// sources: lista de desktopCapturer ({ id, name }). Devuelve { id, label, sourceId } o null.
-function findGame(sources) {
+// ¿Hay algo prendido que necesite mirar ese juego? r: settings.reactions.
+function needsScreen(r, id) {
+  if (id === 'rocketLeague') return Boolean(r?.rocketLeague?.enabled && r.rocketLeague.nitro);
+  return Boolean(r?.[id] && (r[id].hit || r[id].down || r[id].blast));
+}
+
+// sources: lista de desktopCapturer ({ id, name }). r: settings.reactions; los juegos sin nada
+// prendido no se buscan. Devuelve { id, label, sourceId } o null.
+function findGame(sources, r) {
   for (const game of GAMES) {
+    if (!needsScreen(r, game.id)) continue;
     const source = sources.find((s) => game.title.test(s.name.trim()));
     if (source) return { id: game.id, label: game.label, sourceId: source.id };
   }
@@ -25,11 +34,12 @@ function findGame(sources) {
 
 // Avisa con 'game' cuando se abre o se cierra un juego conocido.
 class GameWatcher extends EventEmitter {
-  // listWindows: () => Promise<sources>. enabled: () => boolean; apagado no mira ni las ventanas.
-  constructor({ listWindows, enabled, log }) {
+  // listWindows: () => Promise<sources>. config: () => settings.reactions, o null si no hay que
+  // buscar nada: ahí no mira ni los títulos de las ventanas.
+  constructor({ listWindows, config, log }) {
     super();
     this.listWindows = listWindows;
-    this.enabled = enabled;
+    this.config = config;
     this.log = log;
     this.current = null;
     this.timer = null;
@@ -48,14 +58,14 @@ class GameWatcher extends EventEmitter {
 
   async check() {
     let found = null;
-    if (this.enabled()) {
+    if (this.config()) {
       try {
-        found = findGame(await this.listWindows());
+        const windows = await this.listWindows();
+        // Pudo pausarse o cambiar mientras se esperaba la lista.
+        found = findGame(windows, this.config());
       } catch (err) {
         this.log.error('[juegos]', err);
       }
-      // Pudo pausarse mientras se esperaba la lista.
-      if (!this.enabled()) found = null;
     }
     if (found?.sourceId === this.current?.sourceId) return;
     this.current = found;
@@ -64,4 +74,4 @@ class GameWatcher extends EventEmitter {
   }
 }
 
-module.exports = { GAMES, GameWatcher, findGame };
+module.exports = { GAMES, GameWatcher, findGame, needsScreen };

@@ -1,4 +1,4 @@
-// Rocket League: escucha la "Stats API" oficial del juego y avisa goles y demoliciones.
+// Rocket League: escucha la "Stats API" oficial del juego y avisa goles, demoliciones, etc.
 //
 // El juego, con la Stats API activada, abre un socket TCP local (puerto 49123) y manda
 // objetos JSON pegados uno atrás del otro: { "Event": "GoalScored", "Data": { ... } }.
@@ -65,6 +65,27 @@ class RocketLeagueEvents extends EventEmitter {
     super();
     this.teams = [];
     this.target = null; // jugador que mira la cámara: jugando, sos vos
+    this.overtime = false;
+    this.playing = false; // en un partido: ni menú, ni repetición, ni partido terminado
+  }
+
+  setPlaying(on) {
+    if (this.playing === on) return;
+    this.playing = on;
+    this.emit('playing', on);
+  }
+
+  // El tiempo extra no tiene evento propio: se nota cuando aparece la marca.
+  setOvertime(on) {
+    if (on && !this.overtime) this.emit('reaction', { type: 'overtime' });
+    this.overtime = on;
+  }
+
+  reset() {
+    this.target = null;
+    this.teams = [];
+    this.overtime = false;
+    this.setPlaying(false);
   }
 
   teamColor(num) {
@@ -94,6 +115,24 @@ class RocketLeagueEvents extends EventEmitter {
         const game = data.Game || {};
         if (Array.isArray(game.Teams)) this.teams = game.Teams;
         if (game.bHasTarget && game.Target) this.target = game.Target;
+        if (typeof game.bOvertime === 'boolean') this.setOvertime(game.bOvertime);
+        this.setPlaying(!game.bReplay && !game.bHasWinner);
+        break;
+      }
+      case 'ClockUpdatedSeconds':
+        if (typeof data.bOvertime === 'boolean') this.setOvertime(data.bOvertime);
+        break;
+      case 'CountdownBegin':
+        this.emit('reaction', { type: 'countdown' });
+        break;
+      case 'CrossbarHit':
+        this.emit('reaction', { type: 'crossbar' });
+        break;
+      case 'MatchEnded': {
+        this.setPlaying(false);
+        // Sin saber de qué equipo sos no se puede decir si ganaste.
+        if (!this.target || data.WinnerTeamNum === undefined) break;
+        this.emit('reaction', { type: data.WinnerTeamNum === this.target.TeamNum ? 'win' : 'lose' });
         break;
       }
       case 'GoalScored': {
@@ -105,14 +144,17 @@ class RocketLeagueEvents extends EventEmitter {
         break;
       }
       case 'StatfeedEvent': {
+        if (data.EventName === 'Save' || data.EventName === 'EpicSave') {
+          if (this.isMe(data.MainTarget)) this.emit('reaction', { type: 'save' });
+          break;
+        }
         if (data.EventName !== 'Demolish') break;
         if (this.isMe(data.SecondaryTarget)) this.emit('reaction', { type: 'demolished' });
         else if (this.isMe(data.MainTarget)) this.emit('reaction', { type: 'demolish' });
         break;
       }
       case 'MatchDestroyed':
-        this.target = null;
-        this.teams = [];
+        this.reset();
         break;
       default:
         break;
@@ -130,6 +172,7 @@ class RocketLeague extends EventEmitter {
       this.log.info(`[rocket league] ${r.type}${r.scorer ? ` (${r.scorer})` : ''}`);
       this.emit('reaction', r);
     });
+    this.events.on('playing', () => this.emit('status', this.status()));
     this.socket = null;
     this.timer = null;
     this.running = false;
@@ -143,7 +186,7 @@ class RocketLeague extends EventEmitter {
   }
 
   status() {
-    return { state: this.state };
+    return { state: this.state, playing: this.events.playing };
   }
 
   start() {
@@ -159,6 +202,7 @@ class RocketLeague extends EventEmitter {
     this.timer = null;
     this.socket?.destroy();
     this.socket = null;
+    this.events.reset();
     this.setState('off');
   }
 
@@ -179,6 +223,7 @@ class RocketLeague extends EventEmitter {
     socket.on('close', () => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.events.reset();
       if (this.state === 'connected') this.log.info('[rocket league] desconectado');
       if (!this.running) return;
       this.setState('waiting');

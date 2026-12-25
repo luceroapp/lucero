@@ -27,9 +27,31 @@ test('gol a favor, en contra y demoliciones según tu equipo', () => {
   ev.handle({ Event: 'StatfeedEvent', Data: { EventName: 'Demolish', MainTarget: { Shortcut: 5, TeamNum: 1 }, SecondaryTarget: { Shortcut: 3, TeamNum: 0 } } });
   ev.handle({ Event: 'StatfeedEvent', Data: { EventName: 'Demolish', MainTarget: { Shortcut: 3, TeamNum: 0 }, SecondaryTarget: { Shortcut: 5, TeamNum: 1 } } });
   ev.handle({ Event: 'StatfeedEvent', Data: { EventName: 'Save', MainTarget: { Shortcut: 3 } } });
-  assert.deepStrictEqual(got.map((r) => r.type), ['goalFor', 'goalFor', 'goalAgainst', 'demolished', 'demolish']);
+  assert.deepStrictEqual(got.map((r) => r.type), ['goalFor', 'goalFor', 'goalAgainst', 'demolished', 'demolish', 'save']);
   assert.strictEqual(got[1].color, '#1873FF');
   assert.strictEqual(got[2].color, '#C26418');
+});
+
+test('travesaño, cuenta regresiva, tiempo extra y resultado', () => {
+  const run = (msgs) => {
+    const ev = new RocketLeagueEvents();
+    const got = [];
+    ev.on('reaction', (r) => got.push(r.type));
+    ev.on('playing', (on) => got.push(on ? 'juega' : 'no juega'));
+    msgs.forEach(([Event, Data]) => ev.handle({ Event, Data }));
+    return got;
+  };
+  const state = (game = {}) => ['UpdateState', { Game: { bHasTarget: true, Target: { Shortcut: 3, TeamNum: 0 }, bOvertime: false, bReplay: false, bHasWinner: false, ...game } }];
+  assert.deepStrictEqual(run([state(), ['CountdownBegin', {}], ['CrossbarHit', {}]]), ['juega', 'countdown', 'crossbar']);
+  // La atajada de otro no cuenta.
+  assert.deepStrictEqual(run([state(), ['StatfeedEvent', { EventName: 'Save', MainTarget: { Shortcut: 5 } }]]), ['juega']);
+  // El tiempo extra avisa una sola vez por partido, venga del estado o del reloj.
+  const extra = [['ClockUpdatedSeconds', { bOvertime: true }], state({ bOvertime: true }), state({ bOvertime: true })];
+  assert.deepStrictEqual(run([state(), ...extra, ['MatchDestroyed', {}], state(), ...extra]), ['juega', 'overtime', 'no juega', 'juega', 'overtime']);
+  assert.deepStrictEqual(run([state(), ['MatchEnded', { WinnerTeamNum: 0 }]]), ['juega', 'no juega', 'win']);
+  assert.deepStrictEqual(run([state(), ['MatchEnded', { WinnerTeamNum: 1 }]]), ['juega', 'no juega', 'lose']);
+  assert.deepStrictEqual(run([['MatchEnded', { WinnerTeamNum: 1 }]]), [], 'sin saber tu equipo, no opina');
+  assert.deepStrictEqual(run([state(), state({ bReplay: true }), state()]), ['juega', 'no juega', 'juega'], 'repetición');
 });
 
 test('activar la Stats API cambia sólo PacketSendRate y guarda una copia', () => {

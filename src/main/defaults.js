@@ -21,9 +21,21 @@ const SETTINGS = {
   captureOff: false,
   reactions: {
     intensity: 100,
-    rocketLeague: { enabled: false, goalFor: true, goalAgainst: true, demolished: true, demolish: false },
-    screen: { hit: false, down: false, blast: false, sensitivity: 50 },
-    colors: { demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', down: '#a00000', blast: '#ffffff' },
+    // Por juego: qué avisa y de qué color ("colors", sólo los que se cambiaron; los de fábrica
+    // están en reactions.js).
+    rocketLeague: {
+      enabled: false,
+      goalFor: true, goalAgainst: true, demolished: true, demolish: false, crossbar: true, save: true,
+      countdown: false, overtime: true, win: true, lose: true,
+      teamColors: false, // goles con el color del equipo que lo hizo
+      nitro: false, // el brillo sigue al nitro que queda
+      nitroMin: 40, // brillo con el tanque vacío (%)
+      colors: {},
+    },
+    // Lee la ventana del juego: viene apagado.
+    cs: { hit: false, down: false, blast: false, colors: {} },
+    lol: { hit: false, blast: false, colors: {} },
+    sensitivity: 50,
     devices: {}, // uuid -> false: esa luz no reacciona
   },
 };
@@ -78,4 +90,21 @@ function deviceConfig(dev) {
   };
 }
 
-module.exports = { SETTINGS, deviceConfig };
+// Pasa la configuración de reacciones de versiones anteriores (un solo grupo "screen" para todos
+// los juegos y los colores todos juntos) a la de ahora, por juego.
+const OLD_COLORS = { demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', blast: '#ffffff' };
+function migrateReactions(r) {
+  if (!r?.screen && !r?.colors) return r;
+  const { screen = {}, colors = {}, ...rest } = r;
+  const pick = (types) => Object.fromEntries(types.filter((t) => colors[t] && colors[t] !== OLD_COLORS[t]).map((t) => [t, colors[t]]));
+  const on = (types) => Object.fromEntries(types.map((t) => [t, Boolean(screen[t])]));
+  return {
+    ...rest,
+    sensitivity: screen.sensitivity ?? rest.sensitivity ?? 50,
+    rocketLeague: { ...rest.rocketLeague, colors: { ...pick(['demolished', 'demolish']), ...rest.rocketLeague?.colors } },
+    cs: { ...rest.cs, ...on(['hit', 'down', 'blast']), colors: { ...pick(['hit', 'down', 'blast']), ...rest.cs?.colors } },
+    lol: { ...rest.lol, ...on(['hit', 'blast']), colors: { ...pick(['hit', 'blast']), ...rest.lol?.colors } },
+  };
+}
+
+module.exports = { SETTINGS, deviceConfig, migrateReactions };

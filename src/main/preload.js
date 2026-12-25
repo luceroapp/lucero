@@ -1,7 +1,7 @@
 // Puente seguro entre la interfaz (renderer) y el proceso principal.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = new Set(['devices', 'settings', 'power', 'displays', 'conflict', 'reaction', 'reactions-status', 'game', 'timer', 'schedule-fired']);
+const EVENTS = new Set(['devices', 'settings', 'power', 'displays', 'conflict', 'reaction', 'reactions-status', 'game', 'timer', 'schedule-fired', 'visible']);
 
 contextBridge.exposeInMainWorld('lucero', {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('lucero', {
   setOverlay: (uuid, on) => ipcRenderer.invoke('device:overlay', uuid, on),
   // Juego conocido que está abierto, o null.
   getGame: () => ipcRenderer.invoke('game:get'),
+  isVisible: () => ipcRenderer.invoke('window:visible'),
   rocketLeagueInfo: () => ipcRenderer.invoke('reactions:rl-info'),
   enableRocketLeague: () => ipcRenderer.invoke('reactions:rl-enable'),
   setTimer: (minutes, opts) => ipcRenderer.invoke('timer:set', minutes, opts),

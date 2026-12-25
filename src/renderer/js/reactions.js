@@ -10,17 +10,39 @@ import { hexToRgb } from './color.js';
 //   wave:          el destello sale del monitor y se va alejando (usa Mi setup)
 //   strength:      cuánto tapa a lo que había (1 = del todo)
 export const REACTIONS = {
-  goalFor: { label: 'Gol a favor', source: 'rocketLeague', pulses: 3, period: 0.7, attack: 0.06, decay: 0.6, wave: true, strength: 1 },
-  goalAgainst: { label: 'Gol en contra', source: 'rocketLeague', pulses: 1, period: 1, attack: 0.15, decay: 1, wave: false, strength: 0.55 },
-  demolished: { label: 'Te demolieron', source: 'rocketLeague', pulses: 2, period: 0.3, attack: 0.03, decay: 0.3, wave: false, strength: 1 },
-  demolish: { label: 'Demoliste a alguien', source: 'rocketLeague', pulses: 1, period: 1, attack: 0.04, decay: 0.5, wave: true, strength: 0.9 },
-  hit: { label: 'Te pegaron', source: 'screen', pulses: 1, period: 1, attack: 0.03, decay: 0.45, wave: false, strength: 0.9 },
-  down: { label: 'Te eliminaron', source: 'screen', pulses: 1, period: 1, attack: 0.1, decay: 2, wave: false, strength: 0.9 },
-  blast: { label: 'Destello o explosión', source: 'screen', pulses: 1, period: 1, attack: 0.03, decay: 0.55, wave: true, strength: 0.8 },
+  goalFor: { label: 'Gol a favor', pulses: 3, period: 0.7, attack: 0.06, decay: 0.6, wave: true, strength: 1 },
+  goalAgainst: { label: 'Gol en contra', pulses: 1, period: 1, attack: 0.15, decay: 1, wave: false, strength: 0.55 },
+  demolished: { label: 'Te explotan', pulses: 2, period: 0.3, attack: 0.03, decay: 0.3, wave: false, strength: 1 },
+  demolish: { label: 'Explotás a otro', pulses: 1, period: 1, attack: 0.04, decay: 0.5, wave: true, strength: 0.9 },
+  crossbar: { label: 'Pelota al travesaño', pulses: 2, period: 0.18, attack: 0.02, decay: 0.25, wave: false, strength: 0.8 },
+  save: { label: 'Atajás un gol', pulses: 1, period: 1, attack: 0.05, decay: 0.8, wave: true, strength: 0.85 },
+  countdown: { label: 'Cuenta regresiva', pulses: 3, period: 1, attack: 0.04, decay: 0.5, wave: false, strength: 0.6 },
+  overtime: { label: 'Tiempo extra', pulses: 2, period: 0.8, attack: 0.2, decay: 0.8, wave: false, strength: 0.85 },
+  win: { label: 'Ganaste el partido', pulses: 5, period: 0.6, attack: 0.06, decay: 0.55, wave: true, strength: 1 },
+  lose: { label: 'Perdiste el partido', pulses: 1, period: 1, attack: 0.4, decay: 2.5, wave: false, strength: 0.7 },
+  hit: { label: 'Te pegaron', pulses: 1, period: 1, attack: 0.03, decay: 0.45, wave: false, strength: 0.9 },
+  down: { label: 'Te eliminaron', pulses: 1, period: 1, attack: 0.1, decay: 2, wave: false, strength: 0.9 },
+  blast: { label: 'Destello o explosión', pulses: 1, period: 1, attack: 0.03, decay: 0.55, wave: true, strength: 0.8 },
 };
 
-// Color de las que no lo trae el juego (los goles usan el color del equipo que lo hizo).
-export const DEFAULT_COLORS = { goalFor: '#2f7bff', goalAgainst: '#ff8a1f', demolished: '#ff1a1a', demolish: '#ffb547', hit: '#ff1a1a', down: '#a00000', blast: '#ffffff' };
+// Los colores se eligen en Reacciones; estos son los de fábrica.
+export const DEFAULT_COLORS = {
+  goalFor: '#1fd655', goalAgainst: '#ff1a1a', demolished: '#ff5a00', demolish: '#ffb547', crossbar: '#ffffff', save: '#00c8ff',
+  countdown: '#ffd60a', overtime: '#b026ff', win: '#1fd655', lose: '#5a0000',
+  hit: '#ff1a1a', down: '#a00000', blast: '#ffffff',
+};
+
+// Qué puede avisar cada juego. Las claves son las de settings.reactions.
+export const GAME_REACTIONS = {
+  rocketLeague: ['goalFor', 'goalAgainst', 'demolished', 'demolish', 'crossbar', 'save', 'countdown', 'overtime', 'win', 'lose'],
+  cs: ['hit', 'down', 'blast'],
+  lol: ['hit', 'blast'],
+};
+
+// Color elegido para una reacción de un juego.
+export function reactionColor(cfg, game, type) {
+  return cfg?.[game]?.colors?.[type] || DEFAULT_COLORS[type];
+}
 
 const WAVE_SPEED = 1800; // mm por segundo: de la tira a los paneles en unas décimas
 
