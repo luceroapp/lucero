@@ -278,6 +278,7 @@ canvas.meter { width: 100%; height: 64px; border-radius: 10px; background: var(-
   padding: 10px 12px; border-radius: var(--radius-sm); background: var(--panel-2); border: 1px solid var(--line);
 }
 .product-icon { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; color: var(--accent); flex: none; }
+.device-item .product-icon { width: 20px; height: 20px; }
 .setup-light .product-icon { width: 34px; height: 34px; }
 .product-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .product-name { font-weight: 600; }

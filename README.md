@@ -116,6 +116,8 @@ con piezas (paneles hexagonales, rombos, barras), con los colores en vivo.
   Se apaga tocándolo de nuevo o con **Esc**.
 * Cada luz toma el color de la parte de la pantalla que le queda más cerca, y los efectos siguen de la tira a los
   paneles sin cortes (cada luz toma la posición del LED de la tira más cercano).
+* En la página de cada luz, la vista previa muestra sólo su forma, como la armaste acá. El monitor aparece con las
+  luces que van en él.
 * Por ahora cada luz Bluetooth muestra un solo color para todas sus piezas.
 
 Los productos están en `src/renderer/js/products.js`, con sus medidas en milímetros. Para sumar uno nuevo alcanza con

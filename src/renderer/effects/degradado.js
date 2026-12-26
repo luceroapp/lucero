@@ -10,7 +10,7 @@ export default {
     {
       key: 'mode', name: 'Dirección', type: 'select', default: 'strip',
       options: [
-        { value: 'strip', label: 'A lo largo de la tira' },
+        { value: 'strip', label: 'A lo largo de las luces' },
         { value: 'horizontal', label: 'Izquierda → derecha' },
         { value: 'vertical', label: 'Arriba → abajo' },
       ],

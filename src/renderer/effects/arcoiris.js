@@ -1,7 +1,7 @@
 export default {
   id: 'arcoiris',
   name: 'Arcoíris',
-  description: 'Los colores del arcoíris recorren la tira',
+  description: 'Los colores del arcoíris recorren las luces',
   params: [
     { key: 'speed', name: 'Velocidad', type: 'range', min: 0, max: 100, default: 35 },
     { key: 'size', name: 'Repeticiones', type: 'range', min: 0.25, max: 4, step: 0.25, default: 1 },

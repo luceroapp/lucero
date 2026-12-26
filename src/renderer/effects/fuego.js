@@ -20,7 +20,7 @@ function heatColor(h) {
 export default {
   id: 'fuego',
   name: 'Fuego',
-  description: 'Llamas que suben por los costados del monitor',
+  description: 'Llamas que suben desde abajo',
   params: [
     { key: 'speed', name: 'Velocidad', type: 'range', min: 1, max: 100, default: 50 },
     { key: 'height', name: 'Altura de las llamas', type: 'range', min: 10, max: 100, default: 60 },

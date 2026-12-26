@@ -2,7 +2,7 @@
 export default {
   id: 'espectro',
   name: 'Espectro',
-  description: 'Cada zona de la tira reacciona a una frecuencia distinta',
+  description: 'Cada zona de las luces reacciona a una frecuencia distinta',
   type: 'music',
   params: [
     { key: 'hueStart', name: 'Color de los graves', type: 'range', min: 0, max: 360, default: 0 },

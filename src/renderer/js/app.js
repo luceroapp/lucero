@@ -202,7 +202,7 @@ function render() {
   const conflict = ui.syncLightRunning
     ? h('div', { class: 'banner danger' }, icon('power', 18), h('div', {},
       h('strong', {}, 'Hay otra app de luces abierta.'),
-      h('span', {}, ' Le manda colores a la tira al mismo tiempo que Lucero y se pisan entre sí. Cerrala desde su ícono en la bandeja.')))
+      h('span', {}, ' Les manda colores a las luces al mismo tiempo que Lucero y se pisan entre sí. Cerrala desde su ícono en la bandeja.')))
     : null;
   // replaceChildren(null) escribiría el texto "null": sólo se pasan nodos.
   root.replaceChildren(...[
@@ -263,7 +263,7 @@ function renderSidebar(current) {
               showView('device');
             },
           },
-          icon(d.caps.placeable ? (d.kind === 'virtual' ? 'ghost' : 'bluetooth') : d.caps.layout === 'keyboard' ? 'keyboard' : d.caps.layout === 'single' ? 'mouse' : KIND_ICON[d.kind] || 'strip', 18),
+          isPlaced(d) ? productIcon(productById(d.config.product.id), 20) : icon(d.caps.placeable ? (d.kind === 'virtual' ? 'ghost' : 'bluetooth') : d.caps.layout === 'keyboard' ? 'keyboard' : d.caps.layout === 'single' ? 'mouse' : KIND_ICON[d.kind] || 'strip', 18),
           h('span', { class: 'device-text' },
             h('span', { class: 'device-name' }, d.config.name),
             h('span', { class: 'device-sub' }, MODE_LABEL[modeOf(d)] || '')),
@@ -300,11 +300,11 @@ function setCaptureOff(off) {
 function renderEmpty() {
   return h('div', { class: 'empty' },
     h('img', { src: '../../assets/icon.png', alt: '', class: 'empty-icon' }),
-    h('h1', {}, 'Conectá tu tira de luces'),
-    h('p', {}, 'Lucero busca controladores USB cada 2 segundos. Apenas enchufes la tira aparece acá.'),
+    h('h1', {}, 'Conectá tus luces'),
+    h('p', {}, 'Lucero busca solo las luces USB y Bluetooth. Apenas las enchufes aparecen acá.'),
     h('ul', { class: 'tips' },
-      h('li', {}, 'Si tenés abierta otra app que controle la tira, cerrala: se pelearían por la tira.'),
-      h('li', {}, 'Probá otro puerto USB o cable si no aparece.')),
+      h('li', {}, 'Si tenés abierta otra app que controle las luces, cerrala. Las Bluetooth aceptan una sola conexión: cerrá también la app del celular.'),
+      h('li', {}, 'Si una luz USB no aparece, probá otro puerto o cable.')),
     button('Probar con un dispositivo virtual', () => patchSettings({ showVirtual: true }), { kind: 'primary', iconName: 'ghost' }));
 }
 
@@ -426,7 +426,9 @@ function renderScreenPanel(dev) {
   const primary = ui.displays.find((d) => d.primary);
   const preset = s.smoothing <= 0.2 && !s.letterbox ? 'game' : s.smoothing >= 0.55 && s.letterbox ? 'movie' : 'custom';
   const err = engine.capture.errors.get(String(engine.displayFor(dev)?.id));
+  const single = dev.caps.layout === 'single';
   return h('div', { class: 'form-grid' },
+    isPlaced(dev) ? h('p', { class: 'hint' }, 'Toma el color de la parte de la pantalla que le queda más cerca, según dónde la ubicaste en Mi setup.') : null,
     ui.displays.length > 1
       ? select({
         label: 'Pantalla',
@@ -463,7 +465,9 @@ function renderScreenPanel(dev) {
     slider({
       label: 'Profundidad', value: Math.round(s.depth * 100), min: 3, max: 50, format: (v) => `${v}%`,
       onInput: (v) => patch(dev, { screen: { depth: v / 100 } }),
-      hint: 'Cuánto hacia adentro de la pantalla se mira para elegir el color de cada LED.',
+      hint: single
+        ? 'Qué tan grande es la parte de la pantalla que se mira para elegir el color.'
+        : 'Cuánto hacia adentro de la pantalla se mira para elegir el color de cada LED.',
     }),
     slider({
       label: 'Saturación', value: Math.round(s.saturation * 100), min: 50, max: 250, format: (v) => `${v}%`,
@@ -472,7 +476,7 @@ function renderScreenPanel(dev) {
     slider({
       label: 'Umbral de negro', value: s.blackThreshold, min: 0, max: 60,
       onInput: (v) => patch(dev, { screen: { blackThreshold: v } }),
-      hint: 'Por debajo de este brillo el LED se apaga, para que las escenas oscuras se vean oscuras.',
+      hint: 'Por debajo de este brillo la luz se apaga, para que las escenas oscuras se vean oscuras.',
     }),
     toggle({
       label: 'Ignorar barras negras (películas)', checked: s.letterbox,
@@ -561,7 +565,7 @@ function renderControllerPanel(dev) {
           : h('p', { class: 'hint' }, 'Lucero le manda al controlador el volumen de lo que suena en la PC 25 veces por segundo.'),
       ]
       : slider({ label: 'Velocidad', value: cfg.effect.speed, min: 0, max: 100, onInput: (v) => patch(dev, { effect: { speed: v } }) }),
-    h('p', { class: 'hint' }, 'Estos efectos los genera el propio controlador de la tira; la vista previa es sólo aproximada.'));
+    h('p', { class: 'hint' }, 'Estos efectos los genera el propio controlador de la luz; la vista previa es sólo aproximada.'));
 }
 
 function renderInstall(dev) {
@@ -653,13 +657,14 @@ function renderInstall(dev) {
           h('p', { class: total === cfg.lampsAmount ? 'hint' : 'hint warn' }, `Total: ${total} de ${cfg.lampsAmount} LEDs`))
         : null) : null,
 
-    strip || dev.caps.frames ? h('div', { class: 'test-row' },
+    // Con un solo color no hay LEDs que ubicar.
+    dev.caps.layout !== 'single' && (strip || dev.caps.frames) ? h('div', { class: 'test-row' },
       button(dev.testing ? 'Terminar prueba' : 'Probar ubicación de LEDs', () => api.setTesting(dev.uuid, !dev.testing), { kind: dev.testing ? 'primary' : 'secondary', iconName: 'target' }),
       dev.testing
         ? h('p', { class: 'legend' },
           h('i', { class: 'dot red' }), 'LED 1 ', h('i', { class: 'dot blue' }), 'último LED ',
-          h('i', { class: 'dot white' }), 'esquinas ', h('i', { class: 'dot yellow' }), 'recorre la tira en orden')
-        : h('p', { class: 'hint' }, 'Muestra en la tira real dónde arranca y cómo sigue, para comparar con la vista previa.')) : null,
+          h('i', { class: 'dot white' }), 'esquinas ', h('i', { class: 'dot yellow' }), 'recorre los LEDs en orden')
+        : h('p', { class: 'hint' }, 'Muestra en la luz real dónde arranca y cómo sigue, para comparar con la vista previa.')) : null,
 
     h('div', { class: 'form-grid two' },
       select({
@@ -1109,11 +1114,10 @@ function pieceLight(d) {
 // ¿Es una luz de piezas que ya está armada en Mi setup?
 const isPlaced = (d) => Boolean(d.caps.placeable && productById(d.config.product?.id) && d.config.setup?.pieces?.length);
 
-// Vista previa de una luz de piezas: sus piezas en su lugar de la pared, igual que en Mi setup
-// pero sin poder moverlas.
+// Vista previa de una luz de piezas: su forma, como está armada en Mi setup.
 function placedPreview(canvas, uuid) {
   return new SetupView(canvas, {
-    readOnly: true,
+    piecesOnly: true,
     monitor: () => monitorInfo(),
     lights: () => ui.devices.filter((d) => d.uuid === uuid).map(pieceLight),
     strips: () => [],
@@ -1684,7 +1688,7 @@ function drawFrame(everyFrame) {
     const bytes = engine.frames.get(dev.uuid);
     if (run?.layout && bytes) {
       const b = dev.caps.brightness ? 0.25 + 0.75 * (dev.config.brightness / 100) : 1;
-      preview.draw({ layout: run.layout, bytes, aspect: engine.aspect(dev), brightness: dev.config.mode === 'off' ? 0 : b });
+      preview.draw({ layout: run.layout, bytes, aspect: engine.aspect(dev), brightness: dev.config.mode === 'off' ? 0 : b, mouse: !dev.caps.placeable });
     }
   }
   if (!everyFrame || frameCount % 6 === 0) {

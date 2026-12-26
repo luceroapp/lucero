@@ -13,7 +13,7 @@ export class SetupView {
   //   monitor()     { width, height } en mm
   //   onChange(uuid, pieces, { final })  piezas movidas (final: se soltó el mouse)
   //   onSelect(selection)                { uuid, index } o null
-  //   readOnly      sólo dibuja: no se arrastra ni hace zoom
+  //   piecesOnly    sólo dibuja las piezas, grandes y en el centro: sin monitor, nombre ni mouse
   constructor(canvas, opts) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -23,7 +23,7 @@ export class SetupView {
     this.drag = null;
     this.hover = null;
     this.spinMode = false; // "Girar todo": arrastrar gira la luz entera, a cualquier ángulo
-    if (!opts.readOnly) this.listen();
+    if (!opts.piecesOnly) this.listen();
   }
 
   listen() {
@@ -77,7 +77,8 @@ export class SetupView {
       const [a, b, c, d] = groupBounds(items);
       x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d);
     }
-    const pad = 0.1;
+    if (this.opts.piecesOnly && items.length) [x0, y0, x1, y1] = groupBounds(items);
+    const pad = this.opts.piecesOnly ? 0.3 : 0.1;
     const scale = Math.min(W / ((x1 - x0) * (1 + 2 * pad)), H / ((y1 - y0) * (1 + 2 * pad)));
     this.view = { scale, ox: W / 2 - ((x0 + x1) / 2) * scale, oy: H / 2 - ((y0 + y1) / 2) * scale };
   }
@@ -264,7 +265,7 @@ export class SetupView {
     const H = this.canvas.height;
     const dpr = this.dpr();
     ctx.clearRect(0, 0, W, H);
-    this.drawGrid();
+    if (!this.opts.piecesOnly) this.drawGrid();
     const mon = this.opts.monitor();
     const lights = this.opts.lights();
     const strips = this.opts.strips();
@@ -290,7 +291,7 @@ export class SetupView {
     }
     ctx.restore();
 
-    this.drawMonitor(mon, dpr);
+    if (!this.opts.piecesOnly) this.drawMonitor(mon, dpr);
 
     // LEDs de las tiras
     for (const s of strips) {
@@ -317,7 +318,7 @@ export class SetupView {
         else this.drawTile(l, piece, selected, selectedLight, dpr);
       });
       // Nombre arriba del grupo
-      if (l.pieces.length) {
+      if (l.pieces.length && !this.opts.piecesOnly) {
         const [x0, y0, x1] = groupBounds(l.pieces.map((piece) => ({ product: l.product, piece })));
         const [tx, ty] = this.toScreen([(x0 + x1) / 2, y0]);
         ctx.font = `${600} ${11 * dpr}px "Segoe UI Variable Text", "Segoe UI", sans-serif`;
