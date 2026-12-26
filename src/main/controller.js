@@ -233,21 +233,25 @@ class Controller extends EventEmitter {
     dev.flashTimer = setTimeout(() => this.applyMode(dev).catch(() => {}), ms);
   }
 
-  // Hace parpadear la luz en blanco para saber cuál es (los nombres Bluetooth no dicen nada).
+  // Hace parpadear la luz en blanco para saber cuál es.
   async identify(uuid) {
     const dev = this.manager.find(uuid);
     const cfg = dev && this.config(dev);
     if (!dev || !cfg) return;
     dev.pendingFrame = null;
     dev.flashUntil = Date.now() + 3600;
+    const white = this.prepare(dev, cfg, [255, 255, 255]);
     for (let i = 0; i < 3; i++) {
-      await dev.setColor(255, 255, 255);
+      await dev.setColor(...white);
       await sleep(600);
       await dev.setColor(0, 0, 0);
       await sleep(400);
     }
     dev.flashUntil = 0;
-    if (!this.paused) await this.applyMode(dev);
+    if (this.paused) return;
+    // Manejada por su botón no hay un modo que volver a mandar: queda con su color, no apagada.
+    if (cfg.mode === 'external') await dev.setColor(...this.prepare(dev, cfg, hexToRgb(cfg.color)));
+    else await this.applyMode(dev);
   }
 
   async setTesting(uuid, on) {

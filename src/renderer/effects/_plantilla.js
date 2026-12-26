@@ -33,6 +33,7 @@ export default {
   params: [
     { key: 'color', name: 'Color', type: 'color', default: '#00ffaa' },
     { key: 'speed', name: 'Velocidad', type: 'range', min: 1, max: 100, default: 40 },
+    // Con manyLeds: true, el ajuste no aparece en las luces de un solo color (ctx.count === 1).
   ],
 
   // Opcional: se llama una vez al elegir el efecto.

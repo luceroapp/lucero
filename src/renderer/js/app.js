@@ -367,6 +367,11 @@ function renderHeader(dev) {
         dev.kind === 'ble' || dev.caps.layout === 'keyboard' || (dev.caps.layout === 'single' && !dev.caps.placeable)
           ? h('span', { class: 'chip warn', title: 'Traducido del código original, sin probar con hardware' }, 'Experimental')
           : null)),
+    // Una luz sin producto elegido ya tiene el botón en "¿Qué luz es esta?".
+    dev.caps.color && !(dev.caps.placeable && !productById(dev.config.product?.id))
+      ? h('div', { class: 'header-action' },
+        button('Identificar', () => api.identify(dev.uuid), { kind: 'ghost', iconName: 'target', title: 'La luz parpadea en blanco 3 veces' }))
+      : null,
     h('button', {
       type: 'button',
       class: `power${on ? ' on' : ''}`,
@@ -520,7 +525,7 @@ function renderEffectsPanel(dev, key) {
         h('div', { class: 'params-head' },
           h('h3', {}, current.name),
           button('Valores por defecto', () => patch(dev, { [key]: { params: { [current.id]: null } } }, { structural: true }), { kind: 'ghost' })),
-        h('div', { class: 'form-grid' }, current.params.map(control)))
+        h('div', { class: 'form-grid' }, current.params.filter((p) => !p.manyLeds || dev.caps.layout !== 'single').map(control)))
       : null,
     ui.packaged
       ? null
@@ -601,7 +606,6 @@ function renderInstall(dev) {
       }),
       h('div', { class: 'field' }, h('span', { class: 'label' }, 'Piezas'),
         h('div', { class: 'btn-row' },
-          button('Identificar', () => api.identify(dev.uuid), { iconName: 'target' }),
           button('Abrir Mi setup', () => showView('setup'), { iconName: 'layout' })))) : null,
 
     strip ? h('div', { class: 'form-grid two' },
