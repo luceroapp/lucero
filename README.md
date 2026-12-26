@@ -144,7 +144,7 @@ Para probar sin hardware: `npm run virtual` agrega una tira y dos luces de pieza
 
 *Reacciones* (en la barra de la izquierda) hace destellos cortos **encima** de lo que estén mostrando las luces,
 cuando pasa algo en un juego. Al terminar, cada luz vuelve sola a lo que estaba haciendo: color fijo, efecto o
-pantalla. Los juegos aparecen plegados y se abren de a uno. Cada reacción se prende y se apaga por separado, tiene su color y un botón *Probar*. Abajo se elige la
+pantalla. Los juegos aparecen plegados y se abren de a uno. Cada reacción se prende y se apaga por separado, tiene su color, su duración (de medio segundo a 10) y un botón *Probar*. Abajo se elige la
 intensidad y qué luces reaccionan. Las luces apagadas no reaccionan.
 
 * **Rocket League**: gol a favor, gol en contra, te explotan, explotás a otro, pelota al travesaño, atajás un gol,

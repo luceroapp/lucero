@@ -22,7 +22,7 @@ const SETTINGS = {
   reactions: {
     intensity: 100,
     // Por juego: qué avisa y de qué color ("colors", sólo los que se cambiaron; los de fábrica
-    // están en reactions.js).
+    // están en reactions.js). Lo mismo con "seconds", cuánto dura cada una.
     rocketLeague: {
       enabled: false,
       goalFor: true, goalAgainst: true, demolished: true, demolish: false, crossbar: true, save: true,
@@ -31,10 +31,11 @@ const SETTINGS = {
       nitro: false, // el brillo sigue al nitro que queda
       nitroMin: 40, // brillo con el tanque vacío (%)
       colors: {},
+      seconds: {},
     },
     // Lee la ventana del juego: viene apagado.
-    cs: { hit: false, down: false, blast: false, colors: {} },
-    lol: { hit: false, blast: false, colors: {} },
+    cs: { hit: false, down: false, blast: false, colors: {}, seconds: {} },
+    lol: { hit: false, blast: false, colors: {}, seconds: {} },
     sensitivity: 50,
     devices: {}, // uuid -> false: esa luz no reacciona
   },

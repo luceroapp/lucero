@@ -6,7 +6,7 @@ import { CaptureManager, GAME_FPS, screenColors } from './screen.js';
 import { AudioAnalyzer } from './audio.js';
 import { renderEffect, resolveParams } from './effects.js';
 import { hexToRgb, hsv } from './color.js';
-import { ReactionMixer, FlashDetector, reactionColor } from './reactions.js';
+import { ReactionMixer, FlashDetector, reactionColor, reactionSeconds } from './reactions.js';
 import { HitDetector } from './hits.js';
 import { NitroReader } from './nitro.js';
 
@@ -183,7 +183,7 @@ export class Engine {
     const events = this.hits.update(frame, time, this.reactionCfg.sensitivity);
     if (cfg.blast && this.flashes.update(frame, time, this.reactionCfg.sensitivity)) events.push({ type: 'blast' });
     for (const { type, side } of events) {
-      if (cfg[type]) this.react(type, { color: reactionColor(this.reactionCfg, this.game.id, type), side });
+      if (cfg[type]) this.react(type, { color: reactionColor(this.reactionCfg, this.game.id, type), seconds: reactionSeconds(this.reactionCfg, this.game.id, type), side });
     }
   }
 

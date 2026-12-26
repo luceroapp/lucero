@@ -5,7 +5,7 @@ import { loadEffects, resolveParams } from './effects.js';
 import { h, icon, slider, toggle, select, segmented, colorField, numberField, button, toast } from './ui.js';
 import { SetupView } from './setup.js';
 import { mergeDevices } from './devices.js';
-import { REACTIONS, GAME_REACTIONS, reactionColor } from './reactions.js';
+import { REACTIONS, GAME_REACTIONS, MIN_SECONDS, MAX_SECONDS, reactionColor, reactionSeconds } from './reactions.js';
 import {
   allProducts, productById, autoArrange, moveGroup, monitorSizeMm, groupBounds, localPolygon, nodePolygon, yTips,
   CUSTOM_SHAPES, customShape, buildCustomProduct, setCustomSource,
@@ -1428,14 +1428,25 @@ function setReactions(patchObj) {
   render();
 }
 
-// Fila de una reacción: prenderla, elegir el color y probarla.
+// Fila de una reacción: prenderla, elegir el color y cuánto dura, y probarla.
 function reactionRow(game, type, rc) {
   return h('div', { class: 'reaction-row' },
     toggle({ label: REACTIONS[type].label, checked: rc[game]?.[type], onChange: (v) => setReactions({ [game]: { [type]: v } }) }),
     type.startsWith('goal') && rc[game]?.teamColors
       ? h('span', { class: 'hint reaction-note' }, 'Color del equipo que lo hizo')
       : colorField({ label: 'Color', value: reactionColor(rc, game, type), onInput: (v) => setReactionsQuiet({ [game]: { colors: { [type]: v } } }) }),
-    button('Probar', () => engine.react(type, { color: reactionColor(ui.settings.reactions, game, type) }), { iconName: 'bolt' }));
+    REACTIONS[type].fixed
+      ? h('span', { class: 'hint reaction-note' }, `Dura ${REACTIONS[type].seconds} s, como en el juego`)
+      : slider({
+        label: 'Dura',
+        value: reactionSeconds(rc, game, type),
+        min: MIN_SECONDS,
+        max: MAX_SECONDS,
+        step: 0.5,
+        format: (v) => `${String(v).replace('.', ',')} s`,
+        onInput: (v) => setReactionsQuiet({ [game]: { seconds: { [type]: v } } }),
+      }),
+    button('Probar', () => engine.react(type, { color: reactionColor(ui.settings.reactions, game, type), seconds: reactionSeconds(ui.settings.reactions, game, type) }), { iconName: 'bolt' }));
 }
 
 const reactionList = (game, rc) => h('div', { class: 'reaction-list' }, GAME_REACTIONS[game].map((t) => reactionRow(game, t, rc)));
@@ -1444,7 +1455,7 @@ const reactionList = (game, rc) => h('div', { class: 'reaction-list' }, GAME_REA
 function nitroSettings(rc) {
   const on = Boolean(rc.rocketLeague.nitro);
   return [
-    h('div', { class: 'reaction-row' },
+    h('div', { class: 'reaction-row nitro-row' },
       toggle({ label: 'El brillo sigue al nitro', checked: on, onChange: (v) => setReactions({ rocketLeague: { nitro: v } }) }),
       h('span', { class: 'hint reaction-note' }, 'Tanque lleno, todo el brillo'),
       button('Probar', () => engine.testNitro(), { iconName: 'bolt' })),
@@ -1825,7 +1836,7 @@ function listen() {
   api.on('reaction', (r) => {
     const rc = ui.settings.reactions;
     if (!rc?.rocketLeague?.enabled || rc.rocketLeague[r.type] === false) return;
-    engine.react(r.type, { color: (rc.rocketLeague.teamColors && r.color) || reactionColor(rc, 'rocketLeague', r.type) });
+    engine.react(r.type, { color: (rc.rocketLeague.teamColors && r.color) || reactionColor(rc, 'rocketLeague', r.type), seconds: reactionSeconds(rc, 'rocketLeague', r.type) });
   });
   api.on('visible', (on) => { ui.visible = on; });
   api.on('game', (game) => {

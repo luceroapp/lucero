@@ -5,25 +5,33 @@
 import { hexToRgb } from './color.js';
 
 // Cómo se ve cada reacción. Los tiempos van en segundos.
-//   pulses/period: cuántos golpes de luz y cada cuánto
-//   attack/decay:  cuánto tarda en subir y en apagarse cada golpe
-//   wave:          el destello sale del monitor y se va alejando (usa Mi setup)
-//   strength:      cuánto tapa a lo que había (1 = del todo)
+//   seconds: cuánto dura de punta a punta. Se cambia en Reacciones, salvo con "fixed".
+//   attack:  cuánto tarda en encenderse
+//   fade:    cuánto tarda en apagarse al final (nunca más de la mitad de lo que dura)
+//   beat:    si late, cada cuánto da un golpe de luz
+//   floor:   hasta dónde baja entre un golpe y otro (1 = no baja). El color no se va del todo,
+//            así se nota también en una luz de un solo color.
+//   wave:    sale del monitor y se va alejando (usa Mi setup)
+//   strength: cuánto tapa a lo que había (1 = del todo)
 export const REACTIONS = {
-  goalFor: { label: 'Gol a favor', pulses: 3, period: 0.7, attack: 0.06, decay: 0.6, wave: true, strength: 1 },
-  goalAgainst: { label: 'Gol en contra', pulses: 1, period: 1, attack: 0.15, decay: 1, wave: false, strength: 0.55 },
-  demolished: { label: 'Te explotan', pulses: 2, period: 0.3, attack: 0.03, decay: 0.3, wave: false, strength: 1 },
-  demolish: { label: 'Explotás a otro', pulses: 1, period: 1, attack: 0.04, decay: 0.5, wave: true, strength: 0.9 },
-  crossbar: { label: 'Pelota al travesaño', pulses: 2, period: 0.18, attack: 0.02, decay: 0.25, wave: false, strength: 0.8 },
-  save: { label: 'Atajás un gol', pulses: 1, period: 1, attack: 0.05, decay: 0.8, wave: true, strength: 0.85 },
-  countdown: { label: 'Cuenta regresiva', pulses: 3, period: 1, attack: 0.04, decay: 0.5, wave: false, strength: 0.6 },
-  overtime: { label: 'Tiempo extra', pulses: 2, period: 0.8, attack: 0.2, decay: 0.8, wave: false, strength: 0.85 },
-  win: { label: 'Ganaste el partido', pulses: 5, period: 0.6, attack: 0.06, decay: 0.55, wave: true, strength: 1 },
-  lose: { label: 'Perdiste el partido', pulses: 1, period: 1, attack: 0.4, decay: 2.5, wave: false, strength: 0.7 },
-  hit: { label: 'Te pegaron', pulses: 1, period: 1, attack: 0.03, decay: 0.45, wave: false, strength: 0.9 },
-  down: { label: 'Te eliminaron', pulses: 1, period: 1, attack: 0.1, decay: 2, wave: false, strength: 0.9 },
-  blast: { label: 'Destello o explosión', pulses: 1, period: 1, attack: 0.03, decay: 0.55, wave: true, strength: 0.8 },
+  goalFor: { label: 'Gol a favor', seconds: 2.5, attack: 0.06, fade: 0.6, beat: 0.6, floor: 0.4, wave: true, strength: 1 },
+  goalAgainst: { label: 'Gol en contra', seconds: 2, attack: 0.15, fade: 1, wave: false, strength: 0.85 },
+  demolished: { label: 'Te explotan', seconds: 1.5, attack: 0.06, fade: 0.5, beat: 0.4, floor: 0.35, wave: false, strength: 1 },
+  demolish: { label: 'Explotás a otro', seconds: 1, attack: 0.06, fade: 0.5, wave: true, strength: 0.9 },
+  crossbar: { label: 'Pelota al travesaño', seconds: 1, attack: 0.06, fade: 0.4, beat: 0.4, floor: 0.3, wave: false, strength: 0.9 },
+  save: { label: 'Atajás un gol', seconds: 1.5, attack: 0.06, fade: 0.7, wave: true, strength: 0.9 },
+  // Acompaña el 3, 2, 1 del juego.
+  countdown: { label: 'Cuenta regresiva', seconds: 3, fixed: true, attack: 0.06, fade: 0.5, beat: 1, floor: 0, wave: false, strength: 0.8 },
+  overtime: { label: 'Tiempo extra', seconds: 2.5, attack: 0.2, fade: 0.8, beat: 0.8, floor: 0.4, wave: false, strength: 0.9 },
+  win: { label: 'Ganaste el partido', seconds: 5, attack: 0.06, fade: 1, beat: 0.6, floor: 0.4, wave: true, strength: 1 },
+  lose: { label: 'Perdiste el partido', seconds: 4, attack: 0.4, fade: 2, wave: false, strength: 0.85 },
+  hit: { label: 'Te pegaron', seconds: 0.5, attack: 0.03, fade: 0.3, wave: false, strength: 0.9 },
+  down: { label: 'Te eliminaron', seconds: 2.5, attack: 0.1, fade: 1.2, wave: false, strength: 0.9 },
+  blast: { label: 'Destello o explosión', seconds: 1, attack: 0.03, fade: 0.4, wave: true, strength: 0.8 },
 };
+
+export const MIN_SECONDS = 0.5;
+export const MAX_SECONDS = 10;
 
 // Los colores se eligen en Reacciones; estos son los de fábrica.
 export const DEFAULT_COLORS = {
@@ -44,22 +52,28 @@ export function reactionColor(cfg, game, type) {
   return cfg?.[game]?.colors?.[type] || DEFAULT_COLORS[type];
 }
 
-const WAVE_SPEED = 1800; // mm por segundo: de la tira a los paneles en unas décimas
-
-export function duration(spec) {
-  return (spec.pulses - 1) * spec.period + spec.attack + spec.decay * 1.6;
+// Cuánto dura una reacción de un juego: lo elegido, o lo de fábrica.
+export function reactionSeconds(cfg, game, type) {
+  const spec = REACTIONS[type];
+  const own = Number(cfg?.[game]?.seconds?.[type]);
+  return !spec.fixed && own > 0 ? Math.max(MIN_SECONDS, Math.min(MAX_SECONDS, own)) : spec.seconds;
 }
 
+const WAVE_SPEED = 1800; // mm por segundo: de la tira a los paneles en unas décimas
+
 // Intensidad (0..1) de una reacción "t" segundos después de empezar.
-export function envelope(spec, t) {
-  let v = 0;
-  for (let p = 0; p < spec.pulses; p++) {
-    const tp = t - p * spec.period;
-    if (tp < 0) break;
-    const one = tp < spec.attack ? tp / spec.attack : Math.exp(-(tp - spec.attack) / (spec.decay / 3));
-    v = Math.max(v, one);
+export function envelope(spec, t, seconds = spec.seconds) {
+  if (t < 0 || t >= seconds) return 0;
+  const attack = Math.min(spec.attack, seconds / 4);
+  let v = Math.min(1, t / attack);
+  if (spec.beat && t > attack) {
+    // Cada golpe llega a todo en "attack" y baja de a poco hasta el siguiente.
+    const p = (t % spec.beat) / spec.beat;
+    const a = attack / spec.beat;
+    v = p < a ? spec.floor + (1 - spec.floor) * (p / a) : 1 - (1 - spec.floor) * ((p - a) / (1 - a));
   }
-  return v < 0.01 ? 0 : v;
+  const fade = Math.min(spec.fade, seconds / 2);
+  return v * Math.min(1, (seconds - t) / fade);
 }
 
 // Distancia de un LED al centro del monitor, en mm (para la onda).
@@ -85,20 +99,21 @@ export class ReactionMixer {
   }
 
   // type: una clave de REACTIONS. color: '#rrggbb' (opcional). strength: 0..1 extra.
+  // seconds: cuánto dura (si no, lo de fábrica).
   // side: de qué lado vino ('left', 'right', 'top', 'bottom'), o nada para todas las luces.
-  trigger(type, { color, strength = 1, side = null } = {}, now = performance.now() / 1000) {
+  trigger(type, { color, seconds, strength = 1, side = null } = {}, now = performance.now() / 1000) {
     const spec = REACTIONS[type];
     if (!spec) return false;
     const rgb = hexToRgb(color || DEFAULT_COLORS[type] || '#ffffff');
     // Dos goles no se apilan: el nuevo reemplaza al anterior del mismo tipo.
     this.active = this.active.filter((r) => r.type !== type);
-    this.active.push({ type, spec, rgb, side, start: now, strength: Math.max(0, Math.min(1, strength)) });
+    this.active.push({ type, spec, rgb, side, start: now, seconds: seconds || spec.seconds, strength: Math.max(0, Math.min(1, strength)) });
     return true;
   }
 
   // ¿Queda alguna reacción sonando?
   busy(now = performance.now() / 1000) {
-    this.active = this.active.filter((r) => now - r.start < duration(r.spec) + 1.5);
+    this.active = this.active.filter((r) => now - r.start < r.seconds + 1.5);
     return this.active.length > 0;
   }
 
@@ -112,7 +127,7 @@ export class ReactionMixer {
       let b = colors[i * 3 + 2];
       for (const rx of this.active) {
         const delay = rx.spec.wave ? distanceMm(led, monitor) / WAVE_SPEED : 0;
-        const w = envelope(rx.spec, now - rx.start - delay) * rx.spec.strength * rx.strength * intensity * sideWeight(led, rx.side, monitor);
+        const w = envelope(rx.spec, now - rx.start - delay, rx.seconds) * rx.spec.strength * rx.strength * intensity * sideWeight(led, rx.side, monitor);
         if (w <= 0) continue;
         r += (rx.rgb[0] - r) * w;
         g += (rx.rgb[1] - g) * w;

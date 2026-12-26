@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
-import { REACTIONS, GAME_REACTIONS, DEFAULT_COLORS, reactionColor, envelope, duration, ReactionMixer, FlashDetector } from '../src/renderer/js/reactions.js';
+import { REACTIONS, GAME_REACTIONS, DEFAULT_COLORS, reactionColor, reactionSeconds, envelope, ReactionMixer, FlashDetector } from '../src/renderer/js/reactions.js';
 
 const { SETTINGS, migrateReactions } = createRequire(import.meta.url)('../src/main/defaults');
 
@@ -37,17 +37,38 @@ test('la configuración de antes pasa a la de cada juego', () => {
   assert.strictEqual(migrateReactions(SETTINGS.reactions), SETTINGS.reactions, 'la nueva no se toca');
 });
 
-test('cada reacción sube, baja y termina', () => {
+test('cada reacción sube, se sostiene y termina a tiempo', () => {
   for (const [type, spec] of Object.entries(REACTIONS)) {
-    assert.strictEqual(envelope(spec, -0.1), 0, `${type}: antes de empezar`);
-    assert.ok(envelope(spec, spec.attack) > 0.95, `${type}: pico`);
-    assert.strictEqual(envelope(spec, duration(spec)), 0, `${type}: termina`);
+    for (const seconds of [0.5, spec.seconds, 10]) {
+      assert.strictEqual(envelope(spec, -0.1, seconds), 0, `${type}: antes de empezar`);
+      assert.ok(envelope(spec, Math.min(spec.attack, seconds / 4), seconds) > 0.7, `${type}: pico`);
+      assert.ok(envelope(spec, seconds - 0.02, seconds) < 0.15, `${type}: se apaga de a poco`);
+      assert.strictEqual(envelope(spec, seconds, seconds), 0, `${type}: termina`);
+    }
   }
-  // El gol a favor tiene tres golpes de luz.
-  const g = REACTIONS.goalFor;
-  const peaks = [0, 1, 2].map((p) => envelope(g, p * g.period + g.attack));
-  assert.ok(peaks.every((v) => v > 0.95));
-  assert.ok(envelope(g, g.period - 0.01) < 0.5, 'entre golpes baja');
+});
+
+// Con la primera versión, un gol sólo tapaba más de la mitad del color durante 0,17 s por golpe.
+test('un gol se ve durante casi toda su duración, también a los 16 colores por segundo del Bluetooth', () => {
+  for (const type of ['goalFor', 'goalAgainst', 'win']) {
+    const spec = REACTIONS[type];
+    let seen = 0;
+    for (let t = 0; t < spec.seconds; t += 0.06) if (envelope(spec, t) * spec.strength > 0.35) seen += 0.06;
+    assert.ok(seen > spec.seconds * 0.7, `${type}: ${seen.toFixed(2)} s de ${spec.seconds}`);
+  }
+});
+
+test('la duración se elige por juego y por evento', () => {
+  const cfg = { rocketLeague: { seconds: { goalFor: 8, goalAgainst: 99, countdown: 9 } } };
+  assert.strictEqual(reactionSeconds(cfg, 'rocketLeague', 'goalFor'), 8);
+  assert.strictEqual(reactionSeconds(cfg, 'rocketLeague', 'goalAgainst'), 10);
+  assert.strictEqual(reactionSeconds(cfg, 'rocketLeague', 'countdown'), 3, 'sigue al juego');
+  assert.strictEqual(reactionSeconds({}, 'rocketLeague', 'save'), REACTIONS.save.seconds);
+  const mixer = new ReactionMixer();
+  mixer.trigger('goalAgainst', { color: '#ff0000', seconds: 8 }, 0);
+  const c = new Float32Array(3);
+  mixer.apply(c, { leds: [{ x: 0.5, y: 0 }] }, { now: 6 });
+  assert.ok(c[0] > 200, `a los 6 s: ${c[0]}`);
 });
 
 test('el destello tapa el color y después vuelve el de antes', () => {
@@ -58,7 +79,7 @@ test('el destello tapa el color y después vuelve el de antes', () => {
   assert.ok(mixer.apply(colors, layout, { now: 10 + REACTIONS.hit.attack }));
   assert.ok(colors[0] > 200 && colors[2] < 60, `rojo: ${colors.slice(0, 3)}`);
   const later = new Float32Array([0, 0, 255, 0, 0, 255]);
-  assert.ok(!mixer.apply(later, layout, { now: 10 + duration(REACTIONS.hit) + 0.1 }));
+  assert.ok(!mixer.apply(later, layout, { now: 10 + REACTIONS.hit.seconds + 0.1 }));
   assert.deepStrictEqual([...later], [0, 0, 255, 0, 0, 255]);
   // Intensidad 0: no cambia nada.
   mixer.trigger('hit', {}, 20);
