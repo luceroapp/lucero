@@ -4,6 +4,7 @@ import { Preview } from './preview.js';
 import { loadEffects, resolveParams } from './effects.js';
 import { h, icon, slider, toggle, select, segmented, colorField, numberField, button, toast } from './ui.js';
 import { SetupView } from './setup.js';
+import { mergeDevices } from './devices.js';
 import { REACTIONS, GAME_REACTIONS, reactionColor } from './reactions.js';
 import {
   allProducts, productById, autoArrange, moveGroup, monitorSizeMm, groupBounds, localPolygon, nodePolygon, yTips,
@@ -179,9 +180,22 @@ function tabFor(mode) {
 
 // ---------- render ----------
 
+// Lo que se puede desplazar. render() arma todo de cero, así que hay que devolver cada cosa a
+// donde estaba; si no, tocar cualquier control lleva la página arriba de todo.
+const SCROLLERS = ['.main', '.device-list', '.modal-body'];
+let shownPage = null;
+
+function readScroll() {
+  return SCROLLERS.map((sel) => root.querySelector(sel)?.scrollTop || 0);
+}
+
 function render() {
   const dev = selectedDevice();
   if (dev) ui.selected = dev.uuid;
+  const page = ui.view === 'device' ? `device:${dev?.uuid}` : ui.view;
+  const scroll = readScroll();
+  if (page !== shownPage) scroll[0] = 0; // otra página: arranca arriba
+  shownPage = page;
   strips.clear();
   preview = null;
   meterCanvas = null;
@@ -197,8 +211,12 @@ function render() {
         ui.view === 'setup' ? renderSetup() : ui.view === 'reactions' ? renderReactions() : ui.view === 'schedules' ? renderSchedules() : dev ? renderDevice(dev) : renderEmpty())),
     ui.settingsOpen ? renderSettings() : null,
   ].filter(Boolean));
+  SCROLLERS.forEach((sel, i) => {
+    const el = scroll[i] && root.querySelector(sel);
+    if (el) el.scrollTop = scroll[i];
+  });
   const canvas = root.querySelector('canvas.preview');
-  if (canvas) preview = new Preview(canvas);
+  if (canvas) preview = isPlaced(dev) ? placedPreview(canvas, dev.uuid) : new Preview(canvas);
   const tab = ui.view === 'device' && dev && tabFor(dev.config.mode);
   engine.setWantAudio(tab === 'music');
   updateSetupButtons();
@@ -1075,20 +1093,37 @@ async function finishNewLight(dev) {
   showView('setup');
 }
 
+// Una luz de piezas como la dibuja SetupView.
+function pieceLight(d) {
+  const bytes = engine.frames.get(d.uuid);
+  const k = d.config.mode === 'off' ? 0 : d.caps.brightness ? 0.25 + 0.75 * (d.config.brightness / 100) : 1;
+  return {
+    uuid: d.uuid,
+    name: d.config.name,
+    product: productById(d.config.product?.id),
+    pieces: d.config.setup?.pieces || [],
+    color: bytes ? [bytes[0] * k, bytes[1] * k, bytes[2] * k] : [0, 0, 0],
+  };
+}
+
+// ¿Es una luz de piezas que ya está armada en Mi setup?
+const isPlaced = (d) => Boolean(d.caps.placeable && productById(d.config.product?.id) && d.config.setup?.pieces?.length);
+
+// Vista previa de una luz de piezas: sus piezas en su lugar de la pared, igual que en Mi setup
+// pero sin poder moverlas.
+function placedPreview(canvas, uuid) {
+  return new SetupView(canvas, {
+    readOnly: true,
+    monitor: () => monitorInfo(),
+    lights: () => ui.devices.filter((d) => d.uuid === uuid).map(pieceLight),
+    strips: () => [],
+  });
+}
+
 // Una sola instancia (y un solo canvas): así no se pierde el zoom al redibujar la interfaz.
 const setupView = new SetupView(h('canvas', { class: 'setup-canvas', 'aria-label': 'Mi setup: la pared con el monitor y las luces' }), {
   monitor: () => monitorInfo(),
-  lights: () => ui.devices.filter((d) => d.caps.placeable).map((d) => {
-    const bytes = engine.frames.get(d.uuid);
-    const k = d.config.mode === 'off' ? 0 : d.caps.brightness ? 0.25 + 0.75 * (d.config.brightness / 100) : 1;
-    return {
-      uuid: d.uuid,
-      name: d.config.name,
-      product: productById(d.config.product?.id),
-      pieces: d.config.setup?.pieces || [],
-      color: bytes ? [bytes[0] * k, bytes[1] * k, bytes[2] * k] : [0, 0, 0],
-    };
-  }),
+  lights: () => setupLights().map(pieceLight),
   strips: () => ui.devices.filter((d) => d.caps.layout === 'strip').map((d) => {
     const run = engine.runs.get(d.uuid);
     const bytes = engine.frames.get(d.uuid);
@@ -1642,7 +1677,9 @@ function drawFrame(everyFrame) {
   frameCount += 1;
   if (ui.view === 'setup' && setupView.canvas.isConnected) setupView.draw();
   const dev = selectedDevice();
-  if (ui.view === 'device' && dev && preview) {
+  if (ui.view === 'device' && preview instanceof SetupView) {
+    preview.draw();
+  } else if (ui.view === 'device' && dev && preview) {
     const run = engine.runs.get(dev.uuid);
     const bytes = engine.frames.get(dev.uuid);
     if (run?.layout && bytes) {
@@ -1762,11 +1799,11 @@ function listen() {
         d.dirty = true;
       }
     }
-    ui.devices = list;
+    ui.devices = mergeDevices(ui.devices, list);
     if (!ready) return;
     syncMonitor();
-    engine.setDevices(list);
-    if (signature(list) !== before) render();
+    engine.setDevices(ui.devices);
+    if (signature(ui.devices) !== before) render();
     else updateSaveUI();
   });
   api.on('settings', ({ settings, dirty }) => {

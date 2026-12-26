@@ -13,6 +13,7 @@ export class SetupView {
   //   monitor()     { width, height } en mm
   //   onChange(uuid, pieces, { final })  piezas movidas (final: se soltó el mouse)
   //   onSelect(selection)                { uuid, index } o null
+  //   readOnly      sólo dibuja: no se arrastra ni hace zoom
   constructor(canvas, opts) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -22,7 +23,7 @@ export class SetupView {
     this.drag = null;
     this.hover = null;
     this.spinMode = false; // "Girar todo": arrastrar gira la luz entera, a cualquier ángulo
-    this.listen();
+    if (!opts.readOnly) this.listen();
   }
 
   listen() {
